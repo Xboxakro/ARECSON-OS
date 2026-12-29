@@ -314,6 +314,7 @@ jobs:
             --architectures amd64 \
             --binary-images iso-hybrid \
             --debian-installer false \
+            --initsystem systemd \
             --archive-areas "main contrib non-free non-free-firmware" \
             --bootappend-live "boot=live components username=user"
 
