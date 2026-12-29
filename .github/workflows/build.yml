@@ -418,6 +418,7 @@ jobs:
             --architectures amd64 \
             --linux-packages linux-image \
             --linux-flavours amd64 \
+            --initramfs live-boot \
             --binary-images iso-hybrid \
             --archive-areas "main contrib non-free non-free-firmware" \
             --mirror-bootstrap http://deb.debian.org/debian \
