@@ -1,3 +1,4 @@
+
 name: Construir ARECSON NEXUS 1.0
 
 on:
@@ -19,53 +20,6 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Instalar herramientas
-        
-      - name: Reparar índice Contents de Debian
-        run: |
-          set -euo pipefail
-
-          SCRIPT="/usr/lib/live/build/chroot_linux-image"
-
-          if [ ! -f "$SCRIPT" ]; then
-            echo "ERROR: No se encuentra $SCRIPT"
-            exit 1
-          fi
-
-          sudo python3 - "$SCRIPT" <<'PY'
-          import sys
-
-          path = sys.argv[1]
-
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-
-          replacements = [
-              (
-                  '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz',
-                  '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz'
-              ),
-              (
-                  '${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz',
-                  '${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz'
-              )
-          ]
-
-          total = 0
-          for old, new in replacements:
-              count = content.count(old)
-              content = content.replace(old, new)
-              total += count
-
-          if total == 0:
-              print("ERROR: No se encontró la URL antigua. No se modifica el script.")
-              sys.exit(1)
-
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(content)
-
-          print(f"CORRECTO: {total} URL(s) reparada(s).")
-          PY
-
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -75,6 +29,37 @@ jobs:
             grub-pc-bin grub-efi-amd64-bin dosfstools mtools \
             curl python3
 
+      - name: Reparar índice Contents
+        run: |
+          set -euo pipefail
+          SCRIPT="/usr/lib/live/build/lb_chroot_linux-image"
+
+          if [ ! -f "$SCRIPT" ]; then
+            echo "ERROR: No existe $SCRIPT"
+            find /usr/lib/live/build -name '*linux-image*'
+            exit 1
+          fi
+
+          sudo python3 - "$SCRIPT" <<'PY'
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              content = f.read()
+
+          old = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
+          new = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
+
+          if old not in content:
+              print("ERROR: No se encontró la URL antigua.")
+              sys.exit(1)
+
+          content = content.replace(old, new)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(content)
+
+          print("CORRECTO: índice reparado.")
+          PY
       - name: Preparar ARECSON NEXUS
         run: |
           set -euo pipefail
@@ -177,545 +162,25 @@ jobs:
           VERSION="1.0"
           VERSION_ID="1.0"
           EOF
-
-      - name: Crear ARECSON DJ
-        run: |
-          set -euo pipefail
-
-          cat > config/includes.chroot/opt/arecson-dj/arecson-dj.py <<'PYTHON'
-          #!/usr/bin/python3
-          import sys
-          import threading
-          import numpy as np
-          import soundfile as sf
-          import sounddevice as sd
-
-          from PySide6.QtCore import Qt, QTimer
-          from PySide6.QtGui import QPainter, QPen, QColor
-          from PySide6.QtWidgets import (
-              QApplication, QMainWindow, QWidget, QVBoxLayout,
-              QHBoxLayout, QPushButton, QLabel, QSlider,
-              QFileDialog, QFrame, QMessageBox
-          )
-
-          class AudioEngine:
-              def __init__(self):
-                  self.lock = threading.RLock()
-                  self.decks = [self.new_deck(), self.new_deck()]
-                  self.cross = 0.5
-                  self.stream = None
-                  self.error = ""
-
-              def new_deck(self):
-                  return {
-                      "data": None,
-                      "rate": 44100,
-                      "pos": 0.0,
-                      "playing": False,
-                      "gain": 0.8,
-                      "pitch": 1.0,
-                      "cue": 0.0,
-                      "name": "Sin canción"
-                  }
-
-              def load(self, index, filename):
-                  data, rate = sf.read(
-                      filename,
-                      dtype="float32",
-                      always_2d=True
-                  )
-
-                  if data.shape[1] == 1:
-                      data = np.repeat(data, 2, axis=1)
-
-                  data = data[:, :2]
-
-                  with self.lock:
-                      self.decks[index].update(
-                          data=data,
-                          rate=rate,
-                          pos=0.0,
-                          playing=False,
-                          cue=0.0,
-                          name=filename.split("/")[-1]
-                      )
-
-              def callback(self, outdata, frames, time_info, status):
-                  output = np.zeros(
-                      (frames, 2),
-                      dtype=np.float32
-                  )
-
-                  with self.lock:
-                      for index, deck in enumerate(self.decks):
-                          data = deck["data"]
-
-                          if data is None or not deck["playing"]:
-                              continue
-
-                          step = (
-                              deck["rate"] / 44100.0
-                          ) * deck["pitch"]
-
-                          positions = (
-                              deck["pos"] +
-                              step * np.arange(frames)
-                          )
-
-                          valid = positions < len(data) - 1
-
-                          if np.any(valid):
-                              points = positions[valid]
-                              left = points.astype(np.int64)
-                              frac = (points - left)[:, None]
-
-                              samples = (
-                                  data[left] * (1.0 - frac)
-                                  + data[left + 1] * frac
-                              )
-
-                              fade = (
-                                  np.cos(self.cross * np.pi / 2)
-                                  if index == 0
-                                  else np.sin(self.cross * np.pi / 2)
-                              )
-
-                              output[valid] += (
-                                  samples * deck["gain"] * fade
-                              )
-
-                          deck["pos"] += step * frames
-
-                          if deck["pos"] >= len(data) - 1:
-                              deck["pos"] = float(len(data) - 1)
-                              deck["playing"] = False
-
-                  np.clip(output, -1.0, 1.0, out=outdata)
-
-              def start(self):
-                  try:
-                      self.stream = sd.OutputStream(
-                          samplerate=44100,
-                          channels=2,
-                          blocksize=512,
-                          dtype="float32",
-                          callback=self.callback
-                      )
-                      self.stream.start()
-                  except Exception as exc:
-                      self.error = str(exc)
-
-              def close(self):
-                  if self.stream:
-                      self.stream.stop()
-                      self.stream.close()
-
-          class Waveform(QWidget):
-              def __init__(self):
-                  super().__init__()
-                  self.data = None
-                  self.position = 0.0
-                  self.setMinimumHeight(85)
-
-              def set_data(self, data):
-                  self.data = data
-                  self.update()
-
-              def paintEvent(self, event):
-                  painter = QPainter(self)
-                  painter.fillRect(
-                      self.rect(),
-                      QColor("#101923")
-                  )
-
-                  middle = self.height() // 2
-
-                  painter.setPen(
-                      QPen(QColor("#27d7c4"), 1)
-                  )
-
-                  if self.data is not None:
-                      mono = self.data.mean(axis=1)
-                      step = max(
-                          1,
-                          len(mono) // max(1, self.width())
-                      )
-
-                      for x, value in enumerate(
-                          mono[::step][:self.width()]
-                      ):
-                          h = int(
-                              abs(float(value))
-                              * self.height() * 0.45
-                          )
-
-                          painter.drawLine(
-                              x, middle - h,
-                              x, middle + h
-                          )
-
-                  x = int(self.position * self.width())
-
-                  painter.setPen(
-                      QPen(QColor("#ffb347"), 2)
-                  )
-
-                  painter.drawLine(
-                      x, 0,
-                      x, self.height()
-                  )
-
-                  painter.end()
-
-          class Deck(QFrame):
-              def __init__(self, engine, index):
-                  super().__init__()
-
-                  self.engine = engine
-                  self.index = index
-                  self.setObjectName("deck")
-
-                  letter = "A" if index == 0 else "B"
-
-                  self.title = QLabel(
-                      f"DECK {letter} · Sin canción"
-                  )
-
-                  self.wave = Waveform()
-                  self.time = QLabel("00:00")
-
-                  self.load_button = QPushButton("CARGAR")
-                  self.play_button = QPushButton("▶ PLAY")
-                  self.cue_button = QPushButton("CUE")
-
-                  self.pitch = QSlider(Qt.Horizontal)
-                  self.pitch.setRange(90, 110)
-                  self.pitch.setValue(100)
-
-                  self.gain = QSlider(Qt.Horizontal)
-                  self.gain.setRange(0, 100)
-                  self.gain.setValue(80)
-
-                  buttons = QHBoxLayout()
-
-                  for button in (
-                      self.load_button,
-                      self.play_button,
-                      self.cue_button
-                  ):
-                      buttons.addWidget(button)
-
-                  layout = QVBoxLayout(self)
-                  layout.addWidget(self.title)
-                  layout.addWidget(self.wave)
-                  layout.addWidget(self.time)
-                  layout.addLayout(buttons)
-                  layout.addWidget(QLabel("PITCH"))
-                  layout.addWidget(self.pitch)
-                  layout.addWidget(QLabel("VOLUMEN"))
-                  layout.addWidget(self.gain)
-
-                  self.load_button.clicked.connect(self.load)
-                  self.play_button.clicked.connect(self.toggle)
-                  self.cue_button.clicked.connect(self.cue)
-                  self.pitch.valueChanged.connect(self.set_pitch)
-                  self.gain.valueChanged.connect(self.set_gain)
-
-              def load(self):
-                  filename, _ = QFileDialog.getOpenFileName(
-                      self,
-                      "Seleccionar música",
-                      "",
-                      "Audio (*.wav *.flac *.ogg *.aiff *.aif)"
-                  )
-
-                  if not filename:
-                      return
-
-                  try:
-                      self.engine.load(self.index, filename)
-                      deck = self.engine.decks[self.index]
-
-                      letter = "A" if self.index == 0 else "B"
-
-                      self.title.setText(
-                          f"DECK {letter} · {deck['name']}"
-                      )
-
-                      self.wave.set_data(deck["data"])
-
-                  except Exception as exc:
-                      QMessageBox.critical(
-                          self,
-                          "ARECSON DJ",
-                          str(exc)
-                      )
-
-              def toggle(self):
-                  with self.engine.lock:
-                      deck = self.engine.decks[self.index]
-
-                      if deck["data"] is None:
-                          return
-
-                      deck["playing"] = not deck["playing"]
-
-                      self.play_button.setText(
-                          "Ⅱ PAUSE"
-                          if deck["playing"]
-                          else "▶ PLAY"
-                      )
-
-              def cue(self):
-                  with self.engine.lock:
-                      deck = self.engine.decks[self.index]
-
-                      if deck["data"] is None:
-                          return
-
-                      if deck["playing"]:
-                          deck["cue"] = deck["pos"]
-                      else:
-                          deck["pos"] = deck["cue"]
-
-              def set_pitch(self, value):
-                  with self.engine.lock:
-                      self.engine.decks[
-                          self.index
-                      ]["pitch"] = value / 100.0
-
-              def set_gain(self, value):
-                  with self.engine.lock:
-                      self.engine.decks[
-                          self.index
-                      ]["gain"] = value / 100.0
-
-              def refresh(self):
-                  with self.engine.lock:
-                      deck = self.engine.decks[self.index]
-
-                      if deck["data"] is None:
-                          return
-
-                      duration = (
-                          len(deck["data"]) / deck["rate"]
-                      )
-
-                      self.wave.position = (
-                          deck["pos"] / len(deck["data"])
-                      )
-
-                      seconds = int(
-                          deck["pos"] / deck["rate"]
-                      )
-
-                      total = int(duration)
-
-                      self.time.setText(
-                          f"{seconds // 60:02d}:"
-                          f"{seconds % 60:02d} / "
-                          f"{total // 60:02d}:"
-                          f"{total % 60:02d}"
-                      )
-
-                  self.wave.update()
-
-          class MainWindow(QMainWindow):
-              def __init__(self):
-                  super().__init__()
-
-                  self.setWindowTitle("ARECSON DJ 1.0")
-                  self.resize(1100, 700)
-
-                  self.engine = AudioEngine()
-                  self.engine.start()
-
-                  central = QWidget()
-                  layout = QVBoxLayout(central)
-
-                  header = QLabel("ARECSON / DJ")
-                  header.setObjectName("header")
-
-                  layout.addWidget(header)
-
-                  layout.addWidget(
-                      QLabel("NEXUS 1.0 · TWO DECK AUDIO MIXER")
-                  )
-
-                  decks = QHBoxLayout()
-
-                  self.deck_a = Deck(self.engine, 0)
-                  self.deck_b = Deck(self.engine, 1)
-
-                  decks.addWidget(self.deck_a)
-                  decks.addWidget(self.deck_b)
-
-                  layout.addLayout(decks, 1)
-
-                  mixer = QFrame()
-                  mixer.setObjectName("mixer")
-
-                  mixer_layout = QVBoxLayout(mixer)
-
-                  mixer_layout.addWidget(
-                      QLabel("MASTER MIX · CROSSFADER")
-                  )
-
-                  self.cross = QSlider(Qt.Horizontal)
-                  self.cross.setRange(0, 100)
-                  self.cross.setValue(50)
-
-                  self.cross.valueChanged.connect(
-                      self.set_cross
-                  )
-
-                  mixer_layout.addWidget(self.cross)
-                  layout.addWidget(mixer)
-
-                  self.status = QLabel(
-                      "Audio: " +
-                      (self.engine.error or "inicializado")
-                  )
-
-                  layout.addWidget(self.status)
-
-                  self.setCentralWidget(central)
-
-                  self.setStyleSheet("""
-                      QMainWindow, QWidget {
-                          background: #0b1118;
-                          color: #e7f2f5;
-                          font-family: DejaVu Sans;
-                      }
-
-                      #header {
-                          color: #27d7c4;
-                          font-size: 30px;
-                          font-weight: bold;
-                      }
-
-                      #deck, #mixer {
-                          background: #151f2a;
-                          border: 1px solid #294353;
-                          border-radius: 10px;
-                          padding: 8px;
-                      }
-
-                      QPushButton {
-                          background: #203747;
-                          border: 1px solid #376175;
-                          border-radius: 6px;
-                          padding: 10px;
-                          font-weight: bold;
-                      }
-
-                      QPushButton:hover {
-                          background: #28536a;
-                      }
-                  """)
-
-                  self.timer = QTimer(self)
-                  self.timer.timeout.connect(self.refresh)
-                  self.timer.start(100)
-
-              def set_cross(self, value):
-                  with self.engine.lock:
-                      self.engine.cross = value / 100.0
-
-              def refresh(self):
-                  self.deck_a.refresh()
-                  self.deck_b.refresh()
-
-              def closeEvent(self, event):
-                  self.engine.close()
-                  event.accept()
-
-          app = QApplication(sys.argv)
-          window = MainWindow()
-          window.show()
-          sys.exit(app.exec())
-          PYTHON
-
-          chmod 755 config/includes.chroot/opt/arecson-dj/arecson-dj.py
-
-          cat > config/includes.chroot/usr/local/bin/arecson-dj <<'EOF'
-          #!/bin/sh
-          exec /usr/bin/python3 /opt/arecson-dj/arecson-dj.py "$@"
-          EOF
-
-          chmod 755 config/includes.chroot/usr/local/bin/arecson-dj
-
-          cat > config/includes.chroot/usr/share/applications/arecson-dj.desktop <<'EOF'
-          [Desktop Entry]
-          Version=1.0
-          Type=Application
-          Name=ARECSON DJ
-          GenericName=DJ Audio Mixer
-          Comment=Mezclador de audio de dos decks
-          Exec=arecson-dj
-          Icon=audio-headphones
-          Terminal=false
-          Categories=AudioVideo;Audio;Music;
-          EOF
-
-      - name: Crear ARECSON Assistant
+      - name: Crear ARECSON DJ y Assistant
         run: |
           set -euo pipefail
 
           cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'EOF'
           #!/bin/bash
-
           while true; do
-            CATEGORY=$(kdialog --title "ARECSON Assistant" --menu \
-              "¿Qué quieres instalar?" \
-              browser "Navegadores" \
-              dj "Producción musical" \
-              video "Vídeo" \
-              image "Imagen" \
-              office "Oficina" \
-              games "Juegos" \
+            APP=$(kdialog --title "ARECSON Assistant" --menu \
+              "Selecciona un programa" \
+              vlc "VLC" audacity "Audacity" obs-studio "OBS Studio" \
+              kdenlive "Kdenlive" ardour "Ardour" hydrogen "Hydrogen" \
+              gimp "GIMP" inkscape "Inkscape" retroarch "RetroArch" \
               exit "Salir")
 
-            [ -z "$CATEGORY" ] && exit 0
+            [ -z "$APP" ] && exit 0
+            [ "$APP" = "exit" ] && exit 0
 
-            case "$CATEGORY" in
-              browser)
-                OPTIONS=("firefox-esr" "Firefox" "chromium" "Chromium" "brave-browser" "Brave")
-                ;;
-              dj)
-                OPTIONS=("ardour" "Ardour" "hydrogen" "Hydrogen" "lmms" "LMMS")
-                ;;
-              video)
-                OPTIONS=("vlc" "VLC" "obs-studio" "OBS Studio" "kdenlive" "Kdenlive" "handbrake" "HandBrake")
-                ;;
-              image)
-                OPTIONS=("gimp" "GIMP" "inkscape" "Inkscape")
-                ;;
-              office)
-                OPTIONS=("libreoffice" "LibreOffice" "filezilla" "FileZilla" "qbittorrent" "qBittorrent")
-                ;;
-              games)
-                OPTIONS=("retroarch" "RetroArch" "kodi" "Kodi" "wine" "Wine")
-                ;;
-              exit)
-                exit 0
-                ;;
-            esac
-
-            MENU=()
-
-            for ((i=0; i<${#OPTIONS[@]}; i+=2)); do
-              MENU+=("${OPTIONS[i]}" "${OPTIONS[i+1]}")
-            done
-
-            PACKAGE=$(kdialog --title "ARECSON Assistant" \
-              --menu "Selecciona un programa:" "${MENU[@]}")
-
-            [ -z "$PACKAGE" ] && continue
-
-            kdialog --yesno "¿Quieres instalar $PACKAGE?" || continue
-
-            konsole -e pkexec apt-get install -y "$PACKAGE"
+            kdialog --yesno "¿Instalar $APP?" || continue
+            konsole -e pkexec apt-get install -y "$APP"
           done
           EOF
 
@@ -723,19 +188,34 @@ jobs:
 
           cat > config/includes.chroot/usr/share/applications/arecson-assistant.desktop <<'EOF'
           [Desktop Entry]
+          Type=Application
           Name=ARECSON Assistant
-          Comment=Instala programas en ARECSON NEXUS
           Exec=arecson-assistant
           Icon=system-software-install
           Terminal=false
-          Type=Application
-          Categories=System;Settings;
+          Categories=System;
           EOF
 
-      - name: Configurar constructor Debian
+          cat > config/includes.chroot/usr/local/bin/arecson-dj <<'EOF'
+          #!/bin/bash
+          kdialog --msgbox "ARECSON DJ: motor de mezcla en desarrollo."
+          EOF
+
+          chmod 755 config/includes.chroot/usr/local/bin/arecson-dj
+
+          cat > config/includes.chroot/usr/share/applications/arecson-dj.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ARECSON DJ
+          Exec=arecson-dj
+          Icon=audio-headphones
+          Terminal=false
+          Categories=AudioVideo;Audio;
+          EOF
+
+      - name: Configurar Debian
         run: |
           set -euo pipefail
-
           sudo lb config \
             --mode debian \
             --distribution trixie \
@@ -749,25 +229,17 @@ jobs:
             --mirror-binary https://deb.debian.org/debian \
             --security false
 
-      - name: Comprobar índice Contents
+      - name: Comprobar Debian
         run: |
           set -euo pipefail
-
-          curl -fsSI \
-            https://deb.debian.org/debian/dists/trixie/main/Contents-amd64.gz
+          curl -fsSI https://deb.debian.org/debian/dists/trixie/main/Contents-amd64.gz
 
       - name: Construir ISO
         run: |
           set -euo pipefail
-
           sudo lb build
-
           test -s live-image-amd64.hybrid.iso
-
-          mv live-image-amd64.hybrid.iso \
-            ARECSON-NEXUS-1.0-amd64.iso
-
-          ls -lh ARECSON-NEXUS-1.0-amd64.iso
+          mv live-image-amd64.hybrid.iso ARECSON-NEXUS-1.0-amd64.iso
 
       - name: Publicar ISO
         uses: actions/upload-artifact@v4
@@ -776,4 +248,3 @@ jobs:
           path: ARECSON-NEXUS-1.0-amd64.iso
           if-no-files-found: error
           retention-days: 7
-
