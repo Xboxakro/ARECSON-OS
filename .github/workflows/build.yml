@@ -92,7 +92,7 @@ jobs:
             --mirror-chroot https://deb.debian.org/debian \
             --mirror-binary https://deb.debian.org/debian \
             --security true \
-            --updates true
+            
 
       - name: Construir ISO
         run: |
