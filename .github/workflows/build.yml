@@ -1,3 +1,4 @@
+
 name: Construir ARECSON OS 2.0 KDE
 
 on:
@@ -33,26 +34,29 @@ jobs:
             grub-efi-amd64-bin \
             dosfstools \
             mtools \
-            curl \
-            gnupg
+            curl
 
       - name: Preparar ARECSON OS
         run: |
           mkdir -p config/package-lists
-          mkdir -p config/includes.chroot/etc
-          mkdir -p config/includes.chroot/usr/share/keyrings
           mkdir -p config/archives
+          mkdir -p config/includes.chroot/etc
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
-            -o config/includes.chroot/usr/share/keyrings/brave-browser-archive-keyring.gpg
+            -o config/archives/brave-browser.key.chroot
 
           cat > config/archives/brave-browser.list.chroot <<'BRAVE'
-          deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
+          deb https://brave-browser-apt-release.s3.brave.com/ stable main
           BRAVE
+
+          cat > config/archives/security.list.chroot <<'SECURITY'
+          deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
+          SECURITY
 
           cat > config/package-lists/arecson.list.chroot <<'PACKAGES'
           live-boot
+          live-config
           live-config-systemd
 
           kde-plasma-desktop
@@ -63,6 +67,8 @@ jobs:
           ark
           spectacle
           plasma-nm
+          plasma-pa
+          systemsettings
 
           firefox-esr
           brave-browser
@@ -71,6 +77,7 @@ jobs:
           obs-studio
           audacity
           mixxx
+          handbrake
 
           retroarch
           kodi
@@ -87,6 +94,14 @@ jobs:
           network-manager
 
           sudo
+          curl
+          wget
+          git
+          unzip
+          p7zip-full
+          htop
+          neofetch
+
           firmware-linux
           firmware-linux-nonfree
           firmware-iwlwifi
@@ -120,9 +135,6 @@ jobs:
             --mirror-chroot https://deb.debian.org/debian \
             --mirror-binary https://deb.debian.org/debian \
             --security false
-
-          echo "deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware" \
-            | sudo tee config/archives/security.list.chroot
 
       - name: Corregir ruta Contents
         run: |
