@@ -237,3 +237,73 @@ jobs:
           EOF
 
           chmod +x config/includes.chroot/usr/local/bin/arecson-dj
+      - name: Comprobar archivos ARECSON
+        run: |
+          set -euo pipefail
+
+          test -f config/includes.chroot/etc/os-release
+          test -f config/includes.chroot/usr/local/bin/arecson-assistant
+          test -f config/includes.chroot/usr/local/bin/arecson-mando.py
+          test -f config/includes.chroot/usr/local/bin/arecson-dj
+          test -f config/includes.chroot/etc/systemd/system/arecson-mando.service
+
+          python3 -m py_compile config/includes.chroot/usr/local/bin/arecson-mando.py
+
+          echo "Archivos ARECSON comprobados correctamente."
+
+      - name: Configurar Debian Trixie
+        run: |
+          set -euo pipefail
+
+          lb config \
+            --ignore-system-defaults \
+            --mode debian \
+            --distribution trixie \
+            --architectures amd64 \
+            --binary-images iso-hybrid \
+            --debian-installer false \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootappend-live "boot=live components username=user"
+
+      - name: Preparar arranque ISOLINUX
+        run: |
+          set -euo pipefail
+
+          test -f /usr/lib/ISOLINUX/isolinux.bin
+          test -f /usr/lib/syslinux/modules/bios/vesamenu.c32
+
+          sudo mkdir -p /root/isolinux
+          sudo cp /usr/lib/ISOLINUX/isolinux.bin /root/isolinux/isolinux.bin
+          sudo cp /usr/lib/syslinux/modules/bios/vesamenu.c32 /root/isolinux/vesamenu.c32
+
+          echo "Archivos de arranque preparados."
+
+      - name: Construir ARECSON NEXUS
+        run: |
+          set -euo pipefail
+
+          sudo lb build 2>&1 | tee arecson-build.log
+
+      - name: Comprobar ISO
+        if: success()
+        run: |
+          set -euo pipefail
+
+          ISO=$(find . -maxdepth 1 -type f -name "*.iso" -print -quit)
+
+          if [ -z "$ISO" ]; then
+            echo "ERROR: No se ha generado ninguna ISO."
+            exit 1
+          fi
+
+          echo "ISO creada: $ISO"
+          ls -lh "$ISO"
+
+      - name: Publicar ISO
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARECSON-NEXUS-1.0-ISO
+          path: "*.iso"
+          if-no-files-found: error
+          retention-days: 7
