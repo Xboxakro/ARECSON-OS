@@ -149,3 +149,139 @@ jobs:
           EOF
 
           chmod +x config/includes.chroot/usr/local/bin/arecson-assistant
+      - name: Integrar mando PS2 ESP32
+        run: |
+          set -e
+          sudo mkdir -p config/includes.chroot/usr/local/bin
+          sudo mkdir -p config/includes.chroot/etc/systemd/system
+          sudo mkdir -p config/includes.chroot/etc/modules-load.d
+
+          sudo tee config/includes.chroot/etc/modules-load.d/arecson-uinput.conf > /dev/null <<'EOF'
+          uinput
+          EOF
+
+          sudo tee config/includes.chroot/etc/systemd/system/arecson-mando.service > /dev/null <<'EOF'
+          [Unit]
+          Description=ARECSON PS2 ESP32 Controller
+          Wants=systemd-modules-load.service
+          After=systemd-modules-load.service
+
+          [Service]
+          Type=simple
+          ExecStartPre=/sbin/modprobe uinput
+          ExecStart=/usr/local/bin/arecson-mando.py
+          Restart=always
+          RestartSec=3
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          sudo tee config/includes.chroot/usr/local/bin/arecson-mando.py > /dev/null <<'PY'
+          #!/usr/bin/env python3
+          import glob
+          import time
+          import serial
+          from evdev import UInput, ecodes as e
+
+          BUTTONS = [
+              e.BTN_SOUTH, e.BTN_EAST, e.BTN_WEST, e.BTN_NORTH,
+              e.BTN_TL, e.BTN_TR, e.BTN_SELECT, e.BTN_START,
+              e.BTN_THUMBL, e.BTN_THUMBR, e.BTN_MODE, e.BTN_TRIGGER_HAPPY1
+          ]
+
+          AXES = [
+              e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY
+          ]
+
+          def find_port():
+              ports = (
+                  glob.glob('/dev/serial/by-id/*') +
+                  glob.glob('/dev/ttyUSB*') +
+                  glob.glob('/dev/ttyACM*')
+              )
+              return ports[0] if ports else None
+
+          capabilities = {
+              e.EV_KEY: BUTTONS,
+              e.EV_ABS: [
+                  (axis, e.AbsInfo(value=0, min=0, max=4095,
+                                   fuzz=0, flat=0, resolution=0))
+                  for axis in AXES
+              ]
+          }
+
+          while True:
+              ui = None
+              try:
+                  port = find_port()
+                  if not port:
+                      time.sleep(3)
+                      continue
+
+                  with serial.Serial(port, 115200, timeout=1) as ser:
+                      ui = UInput(capabilities, name='ARECSON PS2 Controller')
+                      previous_buttons = None
+                      previous_axes = None
+
+                      while True:
+                          line = ser.readline().decode(
+                              'utf-8', errors='ignore'
+                          ).strip()
+                          if not line:
+                              continue
+
+                          values = line.split(',')
+                          if len(values) != 5:
+                              continue
+
+                          try:
+                              buttons = int(values[0], 0)
+                              axes = [max(0, min(4095, int(v)))
+                                      for v in values[1:]]
+                          except ValueError:
+                              continue
+
+                          if buttons != previous_buttons:
+                              for i, code in enumerate(BUTTONS):
+                                  pressed = (buttons >> i) & 1
+                                  ui.write(e.EV_KEY, code, pressed)
+                              previous_buttons = buttons
+
+                          if axes != previous_axes:
+                              for code, value in zip(AXES, axes):
+                                  ui.write(e.EV_ABS, code, value)
+                              previous_axes = axes
+
+                          ui.syn()
+
+              except Exception as error:
+                  print('ARECSON mando:', error, flush=True)
+                  time.sleep(3)
+              finally:
+                  if ui:
+                      ui.close()
+          PY
+
+          sudo chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
+
+          sudo mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          sudo ln -sf ../arecson-mando.service \
+            config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-mando.service
+
+      - name: Comprobar integración del mando
+        run: |
+          set -e
+          python3 -m py_compile config/includes.chroot/usr/local/bin/arecson-mando.py
+          test -f config/includes.chroot/etc/systemd/system/arecson-mando.service
+          test -f config/includes.chroot/etc/modules-load.d/arecson-uinput.conf
+          echo "Integración del mando: OK"
+
+      - name: Configurar Debian Trixie
+        run: |
+          set -e
+          sudo mkdir -p config/package-lists
+          for package in python3-serial python3-evdev kmod syslinux-utils; do
+            grep -qx "$package" config/package-lists/arecson.list.chroot || \
+              echo "$package" | sudo tee -a config/package-lists/arecson.list.chroot
+          done
