@@ -38,7 +38,6 @@ jobs:
       - name: Configurar ARECSON NEXUS 2.0
         run: |
           set -euo pipefail
-
           rm -rf config
           mkdir -p config
 
@@ -70,30 +69,22 @@ jobs:
       - name: Preparar repositorio Brave
         run: |
           set -euo pipefail
-
           mkdir -p config/archives
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
-            -o config/archives/brave-archive-keyring.key.chroot
+            -o config/archives/brave-archive-keyring.gpg.key.chroot
+
+          test -s config/archives/brave-archive-keyring.gpg.key.chroot
 
           cat > config/archives/brave.list.chroot <<'EOF'
-          deb [signed-by=/etc/apt/trusted.gpg.d/brave-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
+          deb [signed-by=/etc/apt/trusted.gpg.d/brave-archive-keyring.gpg.key.chroot.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
           EOF
 
       - name: Preparar paquetes del sistema
         run: |
           set -euo pipefail
-
           mkdir -p config/package-lists
-          mkdir -p config/includes.chroot/etc
-          mkdir -p config/includes.chroot/etc/default
-          mkdir -p config/includes.chroot/etc/systemd/system
-          mkdir -p config/includes.chroot/etc/modules-load.d
-          mkdir -p config/includes.chroot/usr/local/bin
-          mkdir -p config/includes.chroot/usr/share/applications
-          mkdir -p config/bootloaders/isolinux
-          mkdir -p config/hooks/normal
 
           cat > config/package-lists/arecson.list.chroot <<'EOF'
           sudo
@@ -147,6 +138,7 @@ jobs:
       - name: Configurar idioma y teclado español
         run: |
           set -euo pipefail
+          mkdir -p config/includes.chroot/etc/default
 
           cat > config/includes.chroot/etc/locale.gen <<'EOF'
           es_ES.UTF-8 UTF-8
@@ -168,21 +160,19 @@ jobs:
 
           echo "Europe/Madrid" > config/includes.chroot/etc/timezone
 
-          ln -sf /usr/share/zoneinfo/Europe/Madrid \
-            config/includes.chroot/etc/localtime
-
+          mkdir -p config/hooks/normal
           cat > config/hooks/normal/010-idioma.hook.chroot <<'EOF'
           #!/bin/bash
           set -e
           locale-gen
           update-locale LANG=es_ES.UTF-8 LANGUAGE=es_ES:es
           EOF
-
           chmod +x config/hooks/normal/010-idioma.hook.chroot
 
       - name: Identidad ARECSON
         run: |
           set -euo pipefail
+          mkdir -p config/includes.chroot/etc
 
           cat > config/includes.chroot/etc/os-release <<'EOF'
           PRETTY_NAME="ARECSON NEXUS 2.0"
@@ -194,13 +184,13 @@ jobs:
           HOME_URL="https://github.com/Xboxakro/ARECSON-OS"
           EOF
 
-          cat > config/includes.chroot/etc/issue <<'EOF'
-          ARECSON NEXUS 2.0
-          EOF
+          echo "ARECSON NEXUS 2.0" > config/includes.chroot/etc/issue
 
       - name: Accesos directos ARECSON
         run: |
           set -euo pipefail
+          mkdir -p config/includes.chroot/usr/share/applications
+          mkdir -p config/includes.chroot/usr/local/bin
 
           cat > config/includes.chroot/usr/share/applications/arecson-youtube.desktop <<'EOF'
           [Desktop Entry]
@@ -222,9 +212,6 @@ jobs:
           echo "================================"
           echo
           echo "Bienvenido a ARECSON NEXUS 2.0"
-          echo
-          echo "Sistema personalizado ARECSON."
-          echo
           read -rp "Pulsa ENTER para salir..."
           EOF
 
@@ -233,6 +220,10 @@ jobs:
       - name: Integrar mando PS2 ESP32
         run: |
           set -euo pipefail
+
+          mkdir -p config/includes.chroot/etc/modules-load.d
+          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          mkdir -p config/includes.chroot/usr/local/bin
 
           echo uinput > config/includes.chroot/etc/modules-load.d/arecson-uinput.conf
 
@@ -269,35 +260,31 @@ jobs:
 
           AXES = [e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY]
 
-          def find_port():
-              ports = (
-                  glob.glob('/dev/serial/by-id/*') +
-                  glob.glob('/dev/ttyUSB*') +
-                  glob.glob('/dev/ttyACM*')
-              )
-              return ports[0] if ports else None
-
-          capabilities = {
-              e.EV_KEY: BUTTONS,
-              e.EV_ABS: [
-                  (axis, e.AbsInfo(
-                      value=0, min=0, max=4095,
-                      fuzz=0, flat=0, resolution=0
-                  ))
-                  for axis in AXES
-              ]
-          }
-
           while True:
               ui = None
               try:
-                  port = find_port()
+                  ports = (
+                      glob.glob('/dev/serial/by-id/*') +
+                      glob.glob('/dev/ttyUSB*') +
+                      glob.glob('/dev/ttyACM*')
+                  )
 
-                  if not port:
+                  if not ports:
                       time.sleep(3)
                       continue
 
-                  with serial.Serial(port, 115200, timeout=1) as ser:
+                  with serial.Serial(ports[0], 115200, timeout=1) as ser:
+                      capabilities = {
+                          e.EV_KEY: BUTTONS,
+                          e.EV_ABS: [
+                              (axis, e.AbsInfo(
+                                  value=0, min=0, max=4095,
+                                  fuzz=0, flat=0, resolution=0
+                              ))
+                              for axis in AXES
+                          ]
+                      }
+
                       ui = UInput(
                           capabilities,
                           name='ARECSON PS2 Controller'
@@ -311,11 +298,7 @@ jobs:
                               'utf-8', errors='ignore'
                           ).strip()
 
-                          if not line:
-                              continue
-
                           values = line.split(',')
-
                           if len(values) != 5:
                               continue
 
@@ -346,15 +329,12 @@ jobs:
               except Exception as error:
                   print('ARECSON mando:', error, flush=True)
                   time.sleep(3)
-
               finally:
                   if ui:
                       ui.close()
           PY
 
           chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
-
-          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
 
           ln -sf ../arecson-mando.service \
             config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-mando.service
@@ -369,6 +349,8 @@ jobs:
           TEMPLATE=/usr/share/live/build/bootloaders/isolinux
           DEST=config/bootloaders/isolinux
           MODULES=/usr/lib/syslinux/modules/bios
+
+          mkdir -p "$DEST"
 
           test -d "$TEMPLATE"
           test -d "$MODULES"
@@ -398,15 +380,8 @@ jobs:
         if: success()
         run: |
           set -euo pipefail
-
           ISO=$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)
-
-          test -n "$ISO" || {
-            echo "ERROR: no se genero ninguna ISO."
-            exit 1
-          }
-
-          echo "ISO generada:"
+          test -n "$ISO"
           ls -lh "$ISO"
           file "$ISO"
           sha256sum "$ISO"
