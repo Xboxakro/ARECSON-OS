@@ -28,27 +28,42 @@ jobs:
             grub-pc-bin grub-efi-amd64-bin dosfstools mtools \
             curl python3
 
-      - name: Reparar rutas de índices Debian
+      
+      - name: Reparar compatibilidad Debian Trixie
         run: |
           set -euo pipefail
           sudo python3 - <<'PY'
           from pathlib import Path
 
           root = Path("/usr/lib/live/build")
-          old = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
-          new = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
+          old_index = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
+          new_index = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
+          old_security = "${LB_PARENT_DISTRIBUTION}/updates"
+          new_security = "${LB_PARENT_DISTRIBUTION}-security"
+          security_fixed = 0
 
-          for path in root.glob("lb_*"):
+          for path in root.rglob("*"):
               if not path.is_file():
                   continue
               try:
                   content = path.read_text()
               except (OSError, UnicodeDecodeError):
                   continue
-              if old in content:
-                  path.write_text(content.replace(old, new))
-                  print("Reparado:", path.name)
+
+              updated = content.replace(old_index, new_index)
+              if old_security in updated:
+                  updated = updated.replace(old_security, new_security)
+                  security_fixed += 1
+
+              if updated != content:
+                  path.write_text(updated)
+                  print("Reparado:", path.relative_to(root))
+
+          if security_fixed == 0:
+              raise SystemExit("ERROR: no se encontró el generador antiguo de seguridad.")
+          print(f"Correcciones aplicadas: {security_fixed}")
           PY
+
 
       - name: Preparar estructura ARECSON
         run: |
