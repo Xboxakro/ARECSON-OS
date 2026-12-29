@@ -14,22 +14,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
 
-    steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
+    container:
+      image: debian:trixie
+      options: --privileged
 
-      - name: Preparar entorno
+    steps:
+      - name: Preparar entorno Debian Trixie
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            live-build debootstrap squashfs-tools xorriso isolinux \
-            syslinux-common syslinux-utils grub-pc-bin grub-efi-amd64-bin \
-            mtools dosfstools rsync curl wget git ca-certificates
+          apt-get update
+          apt-get install -y \
+            git ca-certificates \
+            live-build debootstrap \
+            squashfs-tools xorriso genisoimage \
+            isolinux syslinux-common syslinux-utils \
+            grub-pc-bin grub-efi-amd64-bin \
+            mtools dosfstools rsync \
+            curl wget file python3
+
+          echo "Version de live-build:"
+          dpkg-query -W -f='${Version}\n' live-build
+
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
 
       - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
+
           rm -rf config
           mkdir -p config
 
@@ -56,10 +68,12 @@ jobs:
             --iso-publisher "ARECSON"
 
           grep -q 'trixie' config/bootstrap
+          echo "Configuracion Trixie verificada."
 
       - name: Preparar paquetes ARECSON
         run: |
           set -euo pipefail
+
           mkdir -p config/package-lists
           mkdir -p config/includes.chroot/etc
           mkdir -p config/includes.chroot/usr/local/bin
@@ -112,6 +126,7 @@ jobs:
       - name: Identidad ARECSON
         run: |
           set -euo pipefail
+
           cat > config/includes.chroot/etc/os-release <<'EOF'
           PRETTY_NAME="ARECSON NEXUS 1.0"
           NAME="ARECSON NEXUS"
@@ -124,6 +139,8 @@ jobs:
 
       - name: Crear ARECSON Assistant
         run: |
+          set -euo pipefail
+
           cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'EOF'
           #!/bin/bash
           clear
@@ -137,6 +154,7 @@ jobs:
           echo
           read -rp "Pulsa ENTER para salir..."
           EOF
+
           chmod +x config/includes.chroot/usr/local/bin/arecson-assistant
 
       - name: Integrar mando PS2 ESP32
@@ -201,6 +219,7 @@ jobs:
               ui = None
               try:
                   port = find_port()
+
                   if not port:
                       time.sleep(3)
                       continue
@@ -210,6 +229,7 @@ jobs:
                           capabilities,
                           name='ARECSON PS2 Controller'
                       )
+
                       previous_buttons = None
                       previous_axes = None
 
@@ -222,6 +242,7 @@ jobs:
                               continue
 
                           values = line.split(',')
+
                           if len(values) != 5:
                               continue
 
@@ -240,11 +261,13 @@ jobs:
                                       e.EV_KEY, code,
                                       (buttons >> i) & 1
                                   )
+
                               previous_buttons = buttons
 
                           if axes != previous_axes:
                               for code, value in zip(AXES, axes):
                                   ui.write(e.EV_ABS, code, value)
+
                               previous_axes = axes
 
                           ui.syn()
@@ -261,47 +284,62 @@ jobs:
           chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
 
           mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+
           ln -sf ../arecson-mando.service \
             config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-mando.service
 
-          python3 -m py_compile config/includes.chroot/usr/local/bin/arecson-mando.py
+          python3 -m py_compile \
+            config/includes.chroot/usr/local/bin/arecson-mando.py
+
+          echo "Servicio y script del mando preparados."
 
       - name: Preparar arranque ISOLINUX
         run: |
           set -euo pipefail
+
           TEMPLATE=/usr/share/live/build/bootloaders/isolinux
           DEST=config/bootloaders/isolinux
+          MODULES=/usr/lib/syslinux/modules/bios
 
           test -d "$TEMPLATE"
+          test -d "$MODULES"
+          test -f /usr/lib/ISOLINUX/isolinux.bin
+
           find "$TEMPLATE" -maxdepth 1 -type f \
             -exec cp -f {} "$DEST/" \;
 
-          test -f /usr/lib/ISOLINUX/isolinux.bin
           cp -f /usr/lib/ISOLINUX/isolinux.bin "$DEST/"
 
-          MODULES=/usr/lib/syslinux/modules/bios
-          test -d "$MODULES"
           find "$MODULES" -maxdepth 1 -type f -name '*.c32' \
             -exec cp -f {} "$DEST/" \;
 
           test -f "$DEST/isolinux.bin"
+          test -f "$DEST/isolinux.cfg"
+          test -f "$DEST/ldlinux.c32"
           test -f "$DEST/vesamenu.c32"
+
           test -z "$(find "$DEST" -type l -print -quit)"
+
+          echo "Archivos de arranque comprobados."
 
       - name: Construir ARECSON NEXUS
         run: |
-          set -o pipefail
-          sudo lb build 2>&1 | tee arecson-build.log
+          set -euo pipefail
+          lb build 2>&1 | tee arecson-build.log
 
       - name: Comprobar ISO generada
         if: success()
         run: |
           set -euo pipefail
+
           ISO=$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)
+
           test -n "$ISO" || {
-            echo "ERROR: no se generó ISO"
+            echo "ERROR: no se genero ninguna ISO."
             exit 1
           }
+
+          echo "ISO generada:"
           ls -lh "$ISO"
           file "$ISO"
 
