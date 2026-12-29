@@ -29,31 +29,33 @@ jobs:
             grub-pc-bin grub-efi-amd64-bin dosfstools mtools \
             curl python3
 
-      - name: Reparar índices Contents
+      - name: Reparar índices Contents de Debian
         run: |
           set -euo pipefail
+
           sudo python3 - <<'PY'
           from pathlib import Path
 
           root = Path("/usr/lib/live/build")
-          replacements = 0
+          old = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
+          new = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
+
+          encontrados = 0
 
           for path in root.glob("lb_*"):
               if not path.is_file():
                   continue
               try:
-                  content = path.read_text()
-              except (UnicodeDecodeError, OSError):
+                  contenido = path.read_text()
+              except (OSError, UnicodeDecodeError):
                   continue
 
-              old = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
-              new = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
+              if old in contenido:
+                  path.write_text(contenido.replace(old, new))
+                  print("Reparado:", path.name)
+                  encontrados += 1
 
-              if old in content:
-                  path.write_text(content.replace(old, new))
-                  replacements += 1
-
-          print("Archivos reparados:", replacements)
+          print("Total de archivos reparados:", encontrados)
           PY
 
       - name: Preparar estructura ARECSON
@@ -66,45 +68,155 @@ jobs:
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/usr/share/applications
           mkdir -p config/includes.chroot/opt/arecson-dj
-      - name: Preparar paquetes y mando ARECSON
+      - name: Preparar programas ARECSON
         run: |
           set -euo pipefail
 
           cat > config/package-lists/arecson.list.chroot <<'EOF'
+          live-boot
+          live-config
+          live-config-systemd
+          kde-plasma-desktop
+          sddm
+          dolphin
+          konsole
+          kate
+          ark
+          kde-spectacle
+          plasma-nm
+          plasma-pa
+          systemsettings
+          kdialog
+          polkitd
+          firefox-esr
+          vlc
+          obs-studio
+          audacity
+          handbrake
+          kdenlive
+          ardour
+          hydrogen
+          lmms
+          retroarch
+          kodi
+          wine
+          winetricks
+          gamemode
+          mangohud
+          gimp
+          inkscape
+          libreoffice
+          gparted
+          synaptic
+          filezilla
+          qbittorrent
+          keepassxc
+          flatpak
+          pipewire
+          wireplumber
+          pavucontrol
+          alsa-utils
+          bluez
+          blueman
+          network-manager
           python3
           python3-evdev
           python3-serial
+          python3-numpy
+          python3-soundfile
+          libportaudio2
+          libsndfile1
+          sudo
+          curl
+          wget
+          git
+          unzip
+          p7zip-full
+          htop
+          fastfetch
+          firmware-linux
+          firmware-linux-nonfree
+          firmware-iwlwifi
+          firmware-misc-nonfree
+          firmware-realtek
+          mesa-utils
+          xserver-xorg-video-intel
+          xserver-xorg-video-nouveau
           EOF
+
+          cat > config/includes.chroot/etc/os-release <<'EOF'
+          NAME="ARECSON NEXUS"
+          PRETTY_NAME="ARECSON NEXUS 1.0"
+          ID=arecson
+          ID_LIKE=debian
+          VERSION="1.0"
+          VERSION_ID="1.0"
+          EOF
+
+      - name: Crear ARECSON Assistant
+        run: |
+          set -euo pipefail
+
+          cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'EOF'
+          #!/bin/bash
+          while true; do
+            APP=$(kdialog --title "ARECSON Assistant" --menu \
+              "Selecciona un programa" \
+              vlc "VLC" audacity "Audacity" \
+              obs-studio "OBS Studio" kdenlive "Kdenlive" \
+              ardour "Ardour" hydrogen "Hydrogen" \
+              gimp "GIMP" inkscape "Inkscape" \
+              retroarch "RetroArch" exit "Salir")
+
+            [ -z "$APP" ] && exit 0
+            [ "$APP" = "exit" ] && exit 0
+
+            kdialog --yesno "¿Instalar $APP?" || continue
+            konsole -e pkexec apt-get install -y "$APP"
+          done
+          EOF
+
+          chmod 755 config/includes.chroot/usr/local/bin/arecson-assistant
+
+          cat > config/includes.chroot/usr/share/applications/arecson-assistant.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ARECSON Assistant
+          Exec=arecson-assistant
+          Icon=system-software-install
+          Terminal=false
+          Categories=System;
+          EOF
+
+      - name: Integrar mando PS2 ESP32
+        run: |
+          set -euo pipefail
 
           cat > config/includes.chroot/usr/local/bin/mando_usb.py <<'PY'
           #!/usr/bin/python3
-          import serial
-          import serial.tools.list_ports
+          import glob
           import time
+          import serial
           from evdev import UInput, ecodes, AbsInfo
 
-          NOMBRE = "ARECSON GAMEPAD"
-          BAUDIOS = 115200
-
-          MAPA = {
+          BTN_MAP = {
               0: ecodes.BTN_SELECT,
               1: ecodes.BTN_THUMBL,
               2: ecodes.BTN_THUMBR,
               3: ecodes.BTN_START,
               10: ecodes.BTN_TL,
               11: ecodes.BTN_TR,
-              12: ecodes.BTN_NORTH,
-              13: ecodes.BTN_EAST,
-              14: ecodes.BTN_SOUTH,
-              15: ecodes.BTN_WEST,
+              12: ecodes.BTN_Y,
+              13: ecodes.BTN_B,
+              14: ecodes.BTN_A,
+              15: ecodes.BTN_X,
           }
 
-          BOTONES = list(MAPA.values()) + [
-              ecodes.BTN_TL2,
-              ecodes.BTN_TR2,
+          keys = list(BTN_MAP.values()) + [
+              ecodes.BTN_TL2, ecodes.BTN_TR2
           ]
 
-          EJES = [
+          axes = [
               (ecodes.ABS_X, AbsInfo(128, 0, 255, 0, 0, 0)),
               (ecodes.ABS_Y, AbsInfo(128, 0, 255, 0, 0, 0)),
               (ecodes.ABS_RX, AbsInfo(128, 0, 255, 0, 0, 0)),
@@ -113,198 +225,188 @@ jobs:
               (ecodes.ABS_HAT0Y, AbsInfo(0, -1, 1, 0, 0, 0)),
           ]
 
-          CAPACIDADES = {
-              ecodes.EV_KEY: BOTONES,
-              ecodes.EV_ABS: EJES,
-          }
+          ui = UInput(
+              {ecodes.EV_KEY: keys, ecodes.EV_ABS: axes},
+              name="ARECSON PS2 Gamepad",
+              bustype=ecodes.BUS_USB,
+              vendor=0x045e,
+              product=0x028e
+          )
 
-          def buscar_esp32():
-              for p in serial.tools.list_ports.comports():
-                  if p.device.startswith(("/dev/ttyUSB", "/dev/ttyACM")):
-                      return p.device
-              return None
+          def enviar(e, v):
+              ui.write(e, v)
 
-          def leer_estado(linea):
-              try:
-                  d = [int(x) for x in linea.strip().split(",")]
-                  if len(d) != 5:
-                      return None
-                  botones, lx, ly, rx, ry = d
-                  if not 0 <= botones <= 65535:
-                      return None
-                  return botones, *[
-                      max(0, min(255, v)) for v in (lx, ly, rx, ry)
-                  ]
-              except ValueError:
-                  return None
-
-          def emitir(ui, estado, anterior):
-              botones, lx, ly, rx, ry = estado
-
-              ejes = {
-                  ecodes.ABS_X: lx,
-                  ecodes.ABS_Y: ly,
-                  ecodes.ABS_RX: rx,
-                  ecodes.ABS_RY: ry,
-                  ecodes.ABS_HAT0X:
-                      int(bool(botones & (1 << 5))) -
-                      int(bool(botones & (1 << 7))),
-                  ecodes.ABS_HAT0Y:
-                      int(bool(botones & (1 << 6))) -
-                      int(bool(botones & (1 << 4))),
-              }
-
-              for eje, valor in ejes.items():
-                  ui.write(ecodes.EV_ABS, eje, valor)
-
-              for bit, codigo in MAPA.items():
-                  nuevo = 1 if botones & (1 << bit) else 0
-                  viejo = 1 if anterior & (1 << bit) else 0
-                  if nuevo != viejo:
-                      ui.write(ecodes.EV_KEY, codigo, nuevo)
-
-              for bit, codigo in ((8, ecodes.BTN_TL2),
-                                  (9, ecodes.BTN_TR2)):
-                  nuevo = 1 if botones & (1 << bit) else 0
-                  viejo = 1 if anterior & (1 << bit) else 0
-                  if nuevo != viejo:
-                      ui.write(ecodes.EV_KEY, codigo, nuevo)
-
+          def centro():
+              for e in (ecodes.ABS_X, ecodes.ABS_Y,
+                        ecodes.ABS_RX, ecodes.ABS_RY,
+                        ecodes.ABS_HAT0X, ecodes.ABS_HAT0Y):
+                  enviar(e, 128 if e in (
+                      ecodes.ABS_X, ecodes.ABS_Y,
+                      ecodes.ABS_RX, ecodes.ABS_RY) else 0)
+              for e in list(BTN_MAP.values()) + [
+                  ecodes.BTN_TL2, ecodes.BTN_TR2
+              ]:
+                  enviar(ecodes.EV_KEY, e) if False else None
+                  ui.write(ecodes.EV_KEY, e, 0)
               ui.syn()
-              return botones
 
-          def liberar(ui, anterior):
-              emitir(ui, (0, 128, 128, 128, 128), anterior)
+          def puertos():
+              return sorted(glob.glob("/dev/ttyUSB*") +
+                            glob.glob("/dev/ttyACM*"))
 
-          def main():
-              ui = UInput(
-                  CAPACIDADES,
-                  name=NOMBRE,
-                  vendor=0x1209,
-                  product=0xA001,
-                  version=1
-              )
-              anterior = 0
-              print("ARECSON GAMEPAD activo", flush=True)
+          while True:
+              ser = None
+              for puerto in puertos():
+                  try:
+                      ser = serial.Serial(puerto, 115200, timeout=1)
+                      print("Mando conectado:", puerto, flush=True)
+                      time.sleep(2)
+                      break
+                  except Exception:
+                      ser = None
+
+              if ser is None:
+                  time.sleep(2)
+                  continue
 
               try:
                   while True:
-                      puerto = buscar_esp32()
-                      if not puerto:
-                          time.sleep(2)
+                      linea = ser.readline().decode(
+                          "utf-8", errors="ignore").strip()
+                      if not linea:
+                          continue
+                      datos = [int(x) for x in linea.split(",")]
+                      if len(datos) != 5:
                           continue
 
-                      try:
-                          with serial.Serial(puerto, BAUDIOS, timeout=1) as ser:
-                              time.sleep(2)
-                              ser.reset_input_buffer()
-                              print("ESP32:", puerto, flush=True)
+                      botones, lx, ly, rx, ry = datos
+                      for bit, tecla in BTN_MAP.items():
+                          ui.write(ecodes.EV_KEY, tecla,
+                                   1 if botones & (1 << bit) else 0)
 
-                              while True:
-                                  linea = ser.readline().decode(
-                                      "utf-8", errors="ignore"
-                                  )
-                                  if not linea:
-                                      continue
-                                  estado = leer_estado(linea)
-                                  if estado is not None:
-                                      anterior = emitir(ui, estado, anterior)
+                      ui.write(ecodes.EV_KEY, ecodes.BTN_TL2,
+                               1 if botones & (1 << 8) else 0)
+                      ui.write(ecodes.EV_KEY, ecodes.BTN_TR2,
+                               1 if botones & (1 << 9) else 0)
 
-                      except (serial.SerialException, OSError) as e:
-                          print("USB desconectado:", e, flush=True)
-                          liberar(ui, anterior)
-                          anterior = 0
-                          time.sleep(2)
+                      derecha = 1 if botones & (1 << 5) else (
+                          -1 if botones & (1 << 7) else 0)
+                      abajo = 1 if botones & (1 << 6) else (
+                          -1 if botones & (1 << 4) else 0)
+
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_HAT0X, derecha)
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_HAT0Y, abajo)
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_X, max(0, min(255, lx)))
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_Y, 255 - max(0, min(255, ly)))
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_RX, max(0, min(255, rx)))
+                      ui.write(ecodes.EV_ABS, ecodes.ABS_RY, 255 - max(0, min(255, ry)))
+                      ui.syn()
+
+              except Exception as error:
+                  print("Mando desconectado:", error, flush=True)
               finally:
-                  ui.close()
-
-          if __name__ == "__main__":
-              main()
+                  try:
+                      ser.close()
+                  except Exception:
+                      pass
+                  centro()
+                  time.sleep(2)
           PY
 
           chmod 755 config/includes.chroot/usr/local/bin/mando_usb.py
-      - name: Crear arranque automático del mando
-        run: |
-          set -euo pipefail
 
           cat > config/includes.chroot/etc/systemd/system/arecson-gamepad.service <<'EOF'
           [Unit]
-          Description=ARECSON GAMEPAD - PS2 ESP32
-          After=systemd-udev-settle.service
-          Wants=systemd-udev-settle.service
+          Description=ARECSON PS2 ESP32 Gamepad
+          After=multi-user.target
 
           [Service]
           Type=simple
+          User=root
           ExecStart=/usr/local/bin/mando_usb.py
           Restart=always
           RestartSec=3
-          User=root
-          SupplementaryGroups=input
-          StandardOutput=journal
-          StandardError=journal
 
           [Install]
           WantedBy=multi-user.target
           EOF
+      - name: Crear ARECSON DJ
+        run: |
+          set -euo pipefail
 
+          cat > config/includes.chroot/usr/local/bin/arecson-dj <<'EOF'
+          #!/bin/bash
+          kdialog --title "ARECSON DJ" --msgbox \
+            "ARECSON DJ 1.0\n\nMotor propio en desarrollo.\nPreparado para futuras funciones de mezcla."
+          EOF
+
+          chmod 755 config/includes.chroot/usr/local/bin/arecson-dj
+
+          cat > config/includes.chroot/usr/share/applications/arecson-dj.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ARECSON DJ
+          Exec=arecson-dj
+          Icon=audio-headphones
+          Terminal=false
+          Categories=AudioVideo;Audio;
+          EOF
+
+      - name: Activar mando al arrancar
+        run: |
+          set -euo pipefail
           mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
-
           ln -sf ../arecson-gamepad.service \
             config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-gamepad.service
 
-      - name: Configurar ARECSON NEXUS
+      - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
 
-          cat > config/package-lists/arecson-desktop.list.chroot <<'EOF'
-          kde-standard
-          sddm
-          network-manager
-          sudo
-          firefox-esr
-          xorriso
-          EOF
-
-          cat > config/includes.chroot/usr/share/applications/arecson-gamepad.desktop <<'EOF'
-          [Desktop Entry]
-          Name=ARECSON GAMEPAD
-          Comment=Controlador PS2 mediante ESP32
-          Exec=pkexec systemctl restart arecson-gamepad
-          Icon=input-gaming
-          Terminal=false
-          Type=Application
-          Categories=System;Game;
-          EOF
-
-      - name: Configurar live-build
-        run: |
-          set -euo pipefail
-
-          lb config \
+          sudo lb config \
+            --mode debian \
             --distribution trixie \
             --architectures amd64 \
+            --initsystem systemd \
             --binary-images iso-hybrid \
             --debian-installer live \
             --archive-areas "main contrib non-free non-free-firmware" \
-            --bootappend-live "boot=live components username=arecson"
+            --mirror-bootstrap https://deb.debian.org/debian \
+            --mirror-chroot https://deb.debian.org/debian \
+            --mirror-binary https://deb.debian.org/debian \
+            --security false
 
-      - name: Construir ISO
+      - name: Comprobar repositorios Debian
+        run: |
+          set -euo pipefail
+          curl -fsSI \
+            https://deb.debian.org/debian/dists/trixie/Release
+          curl -fsSI \
+            https://deb.debian.org/debian/dists/trixie/main/Contents-amd64.gz
+
+      - name: Construir ARECSON NEXUS
         run: |
           set -euo pipefail
           sudo lb build
 
-      - name: Comprobar ISO
-        run: |
-          set -euo pipefail
-          ISO=$(find . -maxdepth 2 -type f -name "*.iso" | head -n 1)
-          test -n "$ISO"
-          test -s "$ISO"
-          echo "ISO generada: $ISO"
+          ISO=$(find . -maxdepth 1 -type f \
+            \( -name '*.hybrid.iso' -o -name '*.iso' \) \
+            -print -quit)
+
+          if [ -z "$ISO" ]; then
+            echo "ERROR: No se ha generado ninguna ISO."
+            exit 1
+          fi
+
+          mv "$ISO" ARECSON-NEXUS-1.0-amd64.iso
+          test -s ARECSON-NEXUS-1.0-amd64.iso
+          ls -lh ARECSON-NEXUS-1.0-amd64.iso
 
       - name: Publicar ISO
         uses: actions/upload-artifact@v4
         with:
-          name: ARECSON-NEXUS-1.0
-          path: "*.iso"
+          name: ARECSON-NEXUS-1.0-amd64
+          path: ARECSON-NEXUS-1.0-amd64.iso
           if-no-files-found: error
           retention-days: 7
+5
