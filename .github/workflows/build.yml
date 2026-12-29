@@ -147,8 +147,7 @@ jobs:
           VERSION="1.0"
           VERSION_ID="1.0"
           EOF
-
-      - name: Crear ARECSON Assistant
+          - name: Crear ARECSON Assistant
         run: |
           set -euo pipefail
 
@@ -182,7 +181,7 @@ jobs:
           Terminal=false
           Categories=System;
           EOF
-                - name: Integrar mando PS2 ESP32
+       - name: Integrar mando PS2 ESP32
         run: |
           set -euo pipefail
 
