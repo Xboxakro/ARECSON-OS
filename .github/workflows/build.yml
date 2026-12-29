@@ -18,12 +18,13 @@ jobs:
       - name: Descargar proyecto
         uses: actions/checkout@v4
 
-      - name: Preparar entorno
+      - name: Preparar herramientas
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             live-build \
             debootstrap \
+            debian-archive-keyring \
             squashfs-tools \
             xorriso \
             isolinux \
@@ -33,10 +34,10 @@ jobs:
             dosfstools \
             mtools
 
-      - name: Configurar ARECSON OS
+      - name: Preparar ARECSON OS
         run: |
           mkdir -p config/package-lists
-          mkdir -p config/includes.chroot/etc/skel
+          mkdir -p config/includes.chroot/etc
 
           cat > config/package-lists/arecson.list.chroot <<'EOF'
           live-boot
@@ -58,7 +59,6 @@ jobs:
           network-manager-gnome
           thunar
           xfce4-terminal
-          xfce4-whiskermenu-plugin
           sudo
           firmware-linux
           firmware-linux-nonfree
@@ -79,15 +79,20 @@ jobs:
           VERSION_ID="1.0"
           EOF
 
-      - name: Construir ISO
+      - name: Configurar constructor Debian
         run: |
           sudo lb config \
+            --mode debian \
             --distribution trixie \
             --architectures amd64 \
             --binary-images iso-hybrid \
-            --debian-installer live \
-            --archive-areas "main contrib non-free non-free-firmware"
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --mirror-bootstrap http://deb.debian.org/debian \
+            --mirror-chroot http://deb.debian.org/debian \
+            --mirror-binary http://deb.debian.org/debian
 
+      - name: Construir ISO
+        run: |
           sudo lb build
 
       - name: Publicar ISO
