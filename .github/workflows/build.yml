@@ -1,5 +1,5 @@
 
-name: Construir ARECSON NEXUS 2.0
+name: Construir ARECSON NEXUS 2.1
 
 on:
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar ARECSON NEXUS 2.0
+      - name: Configurar ARECSON NEXUS 2.1
         run: |
           set -euo pipefail
           rm -rf config
@@ -49,6 +49,7 @@ jobs:
             --archive-areas "main contrib non-free non-free-firmware" \
             --binary-image iso-hybrid \
             --bootloaders "syslinux grub-efi" \
+            --bootappend-live "boot=live components username=user locales=es_ES.UTF-8 keyboard-layouts=es" \
             --apt-recommends false \
             --mirror-bootstrap https://deb.debian.org/debian/ \
             --mirror-chroot https://deb.debian.org/debian/ \
@@ -59,9 +60,9 @@ jobs:
             --updates true \
             --firmware-chroot true \
             --firmware-binary true \
-            --image-name ARECSON-NEXUS-2.0 \
-            --iso-volume ARECSON_NEXUS_2_0 \
-            --iso-application "ARECSON NEXUS 2.0" \
+            --image-name ARECSON-NEXUS-2.1 \
+            --iso-volume ARECSON_NEXUS_2_1 \
+            --iso-application "ARECSON NEXUS 2.1" \
             --iso-publisher "ARECSON"
 
           grep -q trixie config/bootstrap
@@ -92,14 +93,30 @@ jobs:
           vim
           htop
           fastfetch
+
           task-kde-desktop
+          plasma-desktop
+          plasma-workspace
+          kwin-x11
           sddm
+          xserver-xorg
+          xserver-xorg-core
+          xserver-xorg-video-intel
+          mesa-utils
+          konsole
+          dolphin
+          systemsettings
+          plasma-nm
+          plasma-pa
+
           calamares
           calamares-settings-debian
+
           mixxx
           brave-browser
           vlc
           audacity
+
           alsa-utils
           pavucontrol
           pipewire
@@ -107,6 +124,7 @@ jobs:
           wireplumber
           bluez
           blueman
+
           python3
           python3-serial
           python3-evdev
@@ -119,6 +137,7 @@ jobs:
           unzip
           zip
           xarchiver
+
           network-manager
           network-manager-gnome
           systemd
@@ -167,7 +186,67 @@ jobs:
           locale-gen
           update-locale LANG=es_ES.UTF-8 LANGUAGE=es_ES:es
           EOF
+
           chmod +x config/hooks/normal/010-idioma.hook.chroot
+
+      - name: Configurar Calamares e instalación
+        run: |
+          set -euo pipefail
+
+          mkdir -p config/includes.chroot/etc/calamares/modules
+
+          cat > config/includes.chroot/etc/calamares/modules/users.conf <<'EOF'
+          ---
+          setRootPassword: true
+          doReusePassword: true
+          passwordRequirements:
+            nonempty: true
+            minLength: 6
+            maxLength: -1
+          EOF
+
+      - name: Configurar escritorio KDE y pantalla
+        run: |
+          set -euo pipefail
+
+          mkdir -p config/includes.chroot/etc/sddm.conf.d
+
+          cat > config/includes.chroot/etc/sddm.conf.d/10-arecson.conf <<'EOF'
+          [General]
+          HaltCommand=/usr/bin/systemctl poweroff
+          RebootCommand=/usr/bin/systemctl reboot
+
+          [Theme]
+          Current=breeze
+          EOF
+
+          mkdir -p config/includes.chroot/etc/skel/Desktop
+
+          cat > config/includes.chroot/etc/skel/Desktop/arecson-youtube.desktop <<'EOF'
+          [Desktop Entry]
+          Version=1.0
+          Type=Application
+          Name=YouTube
+          Comment=Abrir YouTube con Brave
+          Exec=brave-browser-stable https://www.youtube.com
+          Icon=brave-browser
+          Terminal=false
+          Categories=AudioVideo;Network;
+          EOF
+
+          cat > config/includes.chroot/etc/skel/Desktop/arecson-instalar.desktop <<'EOF'
+          [Desktop Entry]
+          Version=1.0
+          Type=Application
+          Name=Instalar ARECSON NEXUS
+          Comment=Instalar ARECSON en el disco duro
+          Exec=pkexec calamares
+          Icon=system-software-install
+          Terminal=false
+          Categories=System;
+          EOF
+
+          chmod +x config/includes.chroot/etc/skel/Desktop/*.desktop
 
       - name: Identidad ARECSON
         run: |
@@ -175,16 +254,16 @@ jobs:
           mkdir -p config/includes.chroot/etc
 
           cat > config/includes.chroot/etc/os-release <<'EOF'
-          PRETTY_NAME="ARECSON NEXUS 2.0"
+          PRETTY_NAME="ARECSON NEXUS 2.1"
           NAME="ARECSON NEXUS"
-          VERSION="2.0"
-          VERSION_ID="2.0"
+          VERSION="2.1"
+          VERSION_ID="2.1"
           ID=arecson
           ID_LIKE=debian
           HOME_URL="https://github.com/Xboxakro/ARECSON-OS"
           EOF
 
-          echo "ARECSON NEXUS 2.0" > config/includes.chroot/etc/issue
+          echo "ARECSON NEXUS 2.1" > config/includes.chroot/etc/issue
 
       - name: Accesos directos ARECSON
         run: |
@@ -211,7 +290,7 @@ jobs:
           echo "       ARECSON ASSISTANT"
           echo "================================"
           echo
-          echo "Bienvenido a ARECSON NEXUS 2.0"
+          echo "Bienvenido a ARECSON NEXUS 2.1"
           read -rp "Pulsa ENTER para salir..."
           EOF
 
@@ -371,7 +450,7 @@ jobs:
 
           test -z "$(find "$DEST" -type l -print -quit)"
 
-      - name: Construir ARECSON NEXUS 2.0
+      - name: Construir ARECSON NEXUS 2.1
         run: |
           set -euo pipefail
           lb build 2>&1 | tee arecson-build.log
@@ -386,11 +465,11 @@ jobs:
           file "$ISO"
           sha256sum "$ISO"
 
-      - name: Publicar ISO ARECSON NEXUS 2.0
+      - name: Publicar ISO ARECSON NEXUS 2.1
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ARECSON-NEXUS-2.0-ISO
+          name: ARECSON-NEXUS-2.1-ISO
           path: "*.iso"
           if-no-files-found: error
           retention-days: 14
