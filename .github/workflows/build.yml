@@ -1,4 +1,3 @@
-
 name: Construir ARECSON NEXUS 1.0
 
 on:
@@ -148,7 +147,7 @@ jobs:
           VERSION="1.0"
           VERSION_ID="1.0"
           EOF
-      - name: Crear ARECSON Assistant
+                - name: Crear ARECSON Assistant
         run: |
           set -euo pipefail
 
@@ -408,15 +407,18 @@ jobs:
           Terminal=false
           Categories=AudioVideo;Audio;
           EOF
-      
-
-      - name: Configurar Debian Trixie
+                - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
 
+          rm -f config/binary config/bootstrap config/chroot config/common config/source
+
           lb config \
+            --ignore-system-defaults \
             --distribution trixie \
             --architectures amd64 \
+            --linux-packages linux-image \
+            --linux-flavours amd64 \
             --binary-images iso-hybrid \
             --archive-areas "main contrib non-free non-free-firmware" \
             --mirror-bootstrap http://deb.debian.org/debian \
