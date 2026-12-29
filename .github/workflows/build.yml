@@ -97,7 +97,11 @@ jobs:
 
           echo "deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware" \
             | sudo tee config/archives/security.list.chroot
-
+      - name: Corregir ruta Contents
+        run: |
+          FILE=/usr/lib/live/build/lb_chroot_linux-image
+          sudo sed -i 's|/dists/\([^/ ]*\)/Contents-|/dists/\1/main/Contents-|g' "$FILE"
+          grep -n 'Contents-' "$FILE"
       - name: Construir ISO
         run: |
           sudo lb build
