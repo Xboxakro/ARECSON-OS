@@ -75,7 +75,7 @@ jobs:
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
-            -o config/archives/brave-archive-keyring.gpg.chroot
+            -o config/archives/brave-archive-keyring.key.chroot
 
           cat > config/archives/brave.list.chroot <<'EOF'
           deb [signed-by=/etc/apt/trusted.gpg.d/brave-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
