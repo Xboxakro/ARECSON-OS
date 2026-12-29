@@ -79,7 +79,7 @@ jobs:
           VERSION_ID="1.0"
           OSRELEASE
 
-      -      - name: Configurar constructor Debian
+       - name: Configurar constructor Debian
         run: |
           sudo lb config \
             --mode debian \
