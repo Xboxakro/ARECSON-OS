@@ -44,6 +44,7 @@ jobs:
           cat > config/package-lists/arecson.list.chroot <<'PACKAGES'
           live-boot
           live-config
+          live-config-systemd
           task-xfce-desktop
           firefox-esr
           mixxx
