@@ -19,6 +19,53 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Instalar herramientas
+        
+      - name: Reparar índice Contents de Debian
+        run: |
+          set -euo pipefail
+
+          SCRIPT="/usr/lib/live/build/chroot_linux-image"
+
+          if [ ! -f "$SCRIPT" ]; then
+            echo "ERROR: No se encuentra $SCRIPT"
+            exit 1
+          fi
+
+          sudo python3 - "$SCRIPT" <<'PY'
+          import sys
+
+          path = sys.argv[1]
+
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          replacements = [
+              (
+                  '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz',
+                  '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz'
+              ),
+              (
+                  '${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz',
+                  '${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz'
+              )
+          ]
+
+          total = 0
+          for old, new in replacements:
+              count = content.count(old)
+              content = content.replace(old, new)
+              total += count
+
+          if total == 0:
+              print("ERROR: No se encontró la URL antigua. No se modifica el script.")
+              sys.exit(1)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(content)
+
+          print(f"CORRECTO: {total} URL(s) reparada(s).")
+          PY
+
         run: |
           set -euo pipefail
           sudo apt-get update
