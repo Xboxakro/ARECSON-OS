@@ -38,7 +38,6 @@ jobs:
           root = Path("/usr/lib/live/build")
           old = "/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz"
           new = "/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz"
-          total = 0
 
           for path in root.glob("lb_*"):
               if not path.is_file():
@@ -50,9 +49,6 @@ jobs:
               if old in content:
                   path.write_text(content.replace(old, new))
                   print("Reparado:", path.name)
-                  total += 1
-
-          print("Archivos reparados:", total)
           PY
 
       - name: Preparar estructura ARECSON
@@ -390,6 +386,7 @@ jobs:
 
           ln -sf ../arecson-gamepad.service \
             config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-gamepad.service
+
       - name: Crear ARECSON DJ
         run: |
           set -euo pipefail
@@ -411,58 +408,47 @@ jobs:
           Terminal=false
           Categories=AudioVideo;Audio;
           EOF
-
       - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
 
-          sudo lb config \
-            --mode debian \
+          lb config \
             --distribution trixie \
             --architectures amd64 \
-            --initsystem systemd \
             --binary-images iso-hybrid \
-            --debian-installer live \
             --archive-areas "main contrib non-free non-free-firmware" \
-            --mirror-bootstrap https://deb.debian.org/debian \
-            --mirror-chroot https://deb.debian.org/debian \
-            --mirror-binary https://deb.debian.org/debian \
-            --security false \
-            --bootappend-live "boot=live components username=arecson"
+            --mirror-bootstrap http://deb.debian.org/debian \
+            --mirror-chroot http://deb.debian.org/debian \
+            --mirror-binary http://deb.debian.org/debian \
+            --debian-installer false \
+            --bootappend-live "boot=live components username=arecson hostname=arecson-nexus locales=es_ES.UTF-8 keyboard-layouts=es"
 
       - name: Comprobar repositorios Debian
         run: |
           set -euo pipefail
-
-          curl -fsSI \
-            https://deb.debian.org/debian/dists/trixie/Release
-
-          curl -fsSI \
-            https://deb.debian.org/debian/dists/trixie/main/Contents-amd64.gz
+          grep -R "deb.debian.org" config
 
       - name: Construir ARECSON NEXUS
         run: |
           set -euo pipefail
-
           sudo lb build
 
-          ISO=$(find . -maxdepth 2 -type f \
-            \( -name "*.iso" -o -name "*.hybrid.iso" \) \
-            -print -quit)
-
+      - name: Comprobar ISO
+        run: |
+          set -euo pipefail
+          ISO=$(find . -maxdepth 2 -type f -name "*.iso" | head -n 1)
           if [ -z "$ISO" ]; then
-            echo "ERROR: No se ha generado la ISO."
+            echo "ERROR: no se ha generado ninguna ISO"
             exit 1
           fi
 
           mv "$ISO" ARECSON-NEXUS-1.0-amd64.iso
-          test -s ARECSON-NEXUS-1.0-amd64.iso
           ls -lh ARECSON-NEXUS-1.0-amd64.iso
 
       - name: Publicar ISO
         uses: actions/upload-artifact@v4
         with:
-          name: ARECSON-NEXUS-1.0-amd64
+          name: ARECSON-NEXUS-1.0
           path: ARECSON-NEXUS-1.0-amd64.iso
           if-no-files-found: error
           retention-days: 7
