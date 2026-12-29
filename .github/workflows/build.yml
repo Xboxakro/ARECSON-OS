@@ -65,7 +65,7 @@ jobs:
           konsole
           kate
           ark
-          spectacle
+          kde-spectacle
           plasma-nm
           plasma-pa
           systemsettings
@@ -100,7 +100,7 @@ jobs:
           unzip
           p7zip-full
           htop
-          neofetch
+          fastfetch
 
           firmware-linux
           firmware-linux-nonfree
