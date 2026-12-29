@@ -39,7 +39,7 @@ jobs:
           mkdir -p config/package-lists
           mkdir -p config/includes.chroot/etc
 
-          cat > config/package-lists/arecson.list.chroot <<'EOF'
+          cat > config/package-lists/arecson.list.chroot <<'PACKAGES'
           live-boot
           live-config
           task-xfce-desktop
@@ -68,25 +68,19 @@ jobs:
           mesa-utils
           xserver-xorg-video-intel
           xserver-xorg-video-nouveau
-          EOF
+          PACKAGES
 
-          cat > config/includes.chroot/etc/os-release <<'EOF'
+          cat > config/includes.chroot/etc/os-release <<'OSRELEASE'
           NAME="ARECSON OS"
           PRETTY_NAME="ARECSON OS"
           ID=arecson
           ID_LIKE=debian
           VERSION="1.0"
           VERSION_ID="1.0"
-          EOF
+          OSRELEASE
 
-       - name: Configurar constructor Debian
+      - name: Configurar constructor Debian
         run: |
-          mkdir -p config/archives
-
-          cat > config/archives/debian-security.list.chroot <<'EOF'
-          deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
-          EOF
-
           sudo lb config \
             --mode debian \
             --distribution trixie \
@@ -97,7 +91,7 @@ jobs:
             --mirror-bootstrap https://deb.debian.org/debian \
             --mirror-chroot https://deb.debian.org/debian \
             --mirror-binary https://deb.debian.org/debian \
-            --security false \
+            --security true \
             --updates true
 
       - name: Construir ISO
