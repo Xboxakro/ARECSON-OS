@@ -1,3 +1,4 @@
+
 name: Construir ARECSON NEXUS 1.0
 
 on:
@@ -23,58 +24,50 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
-            live-build \
-            debootstrap \
-            squashfs-tools \
-            xorriso \
-            isolinux \
-            syslinux-common \
-            syslinux-utils \
-            grub-pc-bin \
-            grub-efi-amd64-bin \
-            mtools \
-            dosfstools \
-            rsync \
-            curl \
-            wget \
-            git \
-            ca-certificates
+            live-build debootstrap squashfs-tools xorriso isolinux \
+            syslinux-common syslinux-utils grub-pc-bin grub-efi-amd64-bin \
+            mtools dosfstools rsync curl wget git ca-certificates
 
-          sudo python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("/usr/lib/live/build/lb_chroot_linux-image")
-          s = p.read_text()
-
-          old = '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz'
-          new = '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-${LB_ARCHITECTURES}.gz'
-
-          if old not in s:
-              raise SystemExit("ERROR: No se encontró la ruta antigua en live-build")
-
-          p.write_text(s.replace(old, new))
-          print("Ruta del índice Debian corregida.")
-          PY
-
-      - name: Crear estructura ARECSON
+      - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
+          rm -rf config
+          mkdir -p config
 
+          lb config \
+            --ignore-system-defaults \
+            --mode debian \
+            --distribution trixie \
+            --architecture amd64 \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --binary-image iso-hybrid \
+            --bootloaders "isolinux grub-efi" \
+            --mirror-bootstrap https://deb.debian.org/debian/ \
+            --mirror-chroot https://deb.debian.org/debian/ \
+            --mirror-chroot-security https://security.debian.org/debian-security/ \
+            --mirror-binary https://deb.debian.org/debian/ \
+            --mirror-binary-security https://security.debian.org/debian-security/ \
+            --security true \
+            --updates true \
+            --firmware-chroot true \
+            --firmware-binary true \
+            --image-name ARECSON-NEXUS-1.0 \
+            --iso-volume ARECSON_NEXUS_1_0 \
+            --iso-application "ARECSON NEXUS 1.0" \
+            --iso-publisher "ARECSON"
+
+          grep -q 'trixie' config/bootstrap
+
+      - name: Preparar paquetes ARECSON
+        run: |
+          set -euo pipefail
           mkdir -p config/package-lists
           mkdir -p config/includes.chroot/etc
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/etc/systemd/system
           mkdir -p config/includes.chroot/etc/modules-load.d
+          mkdir -p config/bootloaders/isolinux
           mkdir -p config/hooks/normal
-          mkdir -p config/archives
-
-          cat > config/archives/security.list.chroot <<'EOF'
-          deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
-          EOF
-
-      - name: Preparar paquetes ARECSON
-        run: |
-          set -euo pipefail
 
           cat > config/package-lists/arecson.list.chroot <<'EOF'
           sudo
@@ -98,6 +91,7 @@ jobs:
           python3-evdev
           kmod
           syslinux-utils
+          genisoimage
           git
           curl
           wget
@@ -119,7 +113,6 @@ jobs:
       - name: Identidad ARECSON
         run: |
           set -euo pipefail
-
           cat > config/includes.chroot/etc/os-release <<'EOF'
           PRETTY_NAME="ARECSON NEXUS 1.0"
           NAME="ARECSON NEXUS"
@@ -132,8 +125,6 @@ jobs:
 
       - name: Crear ARECSON Assistant
         run: |
-          set -euo pipefail
-
           cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'EOF'
           #!/bin/bash
           clear
@@ -147,20 +138,15 @@ jobs:
           echo
           read -rp "Pulsa ENTER para salir..."
           EOF
-
           chmod +x config/includes.chroot/usr/local/bin/arecson-assistant
+
       - name: Integrar mando PS2 ESP32
         run: |
-          set -e
-          sudo mkdir -p config/includes.chroot/usr/local/bin
-          sudo mkdir -p config/includes.chroot/etc/systemd/system
-          sudo mkdir -p config/includes.chroot/etc/modules-load.d
+          set -euo pipefail
 
-          sudo tee config/includes.chroot/etc/modules-load.d/arecson-uinput.conf > /dev/null <<'EOF'
-          uinput
-          EOF
+          echo uinput > config/includes.chroot/etc/modules-load.d/arecson-uinput.conf
 
-          sudo tee config/includes.chroot/etc/systemd/system/arecson-mando.service > /dev/null <<'EOF'
+          cat > config/includes.chroot/etc/systemd/system/arecson-mando.service <<'EOF'
           [Unit]
           Description=ARECSON PS2 ESP32 Controller
           Wants=systemd-modules-load.service
@@ -177,7 +163,7 @@ jobs:
           WantedBy=multi-user.target
           EOF
 
-          sudo tee config/includes.chroot/usr/local/bin/arecson-mando.py > /dev/null <<'PY'
+          cat > config/includes.chroot/usr/local/bin/arecson-mando.py <<'PY'
           #!/usr/bin/env python3
           import glob
           import time
@@ -187,12 +173,11 @@ jobs:
           BUTTONS = [
               e.BTN_SOUTH, e.BTN_EAST, e.BTN_WEST, e.BTN_NORTH,
               e.BTN_TL, e.BTN_TR, e.BTN_SELECT, e.BTN_START,
-              e.BTN_THUMBL, e.BTN_THUMBR, e.BTN_MODE, e.BTN_TRIGGER_HAPPY1
+              e.BTN_THUMBL, e.BTN_THUMBR, e.BTN_MODE,
+              e.BTN_TRIGGER_HAPPY1
           ]
 
-          AXES = [
-              e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY
-          ]
+          AXES = [e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY]
 
           def find_port():
               ports = (
@@ -205,8 +190,10 @@ jobs:
           capabilities = {
               e.EV_KEY: BUTTONS,
               e.EV_ABS: [
-                  (axis, e.AbsInfo(value=0, min=0, max=4095,
-                                   fuzz=0, flat=0, resolution=0))
+                  (axis, e.AbsInfo(
+                      value=0, min=0, max=4095,
+                      fuzz=0, flat=0, resolution=0
+                  ))
                   for axis in AXES
               ]
           }
@@ -220,7 +207,10 @@ jobs:
                       continue
 
                   with serial.Serial(port, 115200, timeout=1) as ser:
-                      ui = UInput(capabilities, name='ARECSON PS2 Controller')
+                      ui = UInput(
+                          capabilities,
+                          name='ARECSON PS2 Controller'
+                      )
                       previous_buttons = None
                       previous_axes = None
 
@@ -228,6 +218,7 @@ jobs:
                           line = ser.readline().decode(
                               'utf-8', errors='ignore'
                           ).strip()
+
                           if not line:
                               continue
 
@@ -237,15 +228,19 @@ jobs:
 
                           try:
                               buttons = int(values[0], 0)
-                              axes = [max(0, min(4095, int(v)))
-                                      for v in values[1:]]
+                              axes = [
+                                  max(0, min(4095, int(v)))
+                                  for v in values[1:]
+                              ]
                           except ValueError:
                               continue
 
                           if buttons != previous_buttons:
                               for i, code in enumerate(BUTTONS):
-                                  pressed = (buttons >> i) & 1
-                                  ui.write(e.EV_KEY, code, pressed)
+                                  ui.write(
+                                      e.EV_KEY, code,
+                                      (buttons >> i) & 1
+                                  )
                               previous_buttons = buttons
 
                           if axes != previous_axes:
@@ -258,76 +253,58 @@ jobs:
               except Exception as error:
                   print('ARECSON mando:', error, flush=True)
                   time.sleep(3)
+
               finally:
                   if ui:
                       ui.close()
           PY
 
-          sudo chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
+          chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
 
-          sudo mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
-          sudo ln -sf ../arecson-mando.service \
+          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          ln -sf ../arecson-mando.service \
             config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-mando.service
 
-      - name: Comprobar integración del mando
-        run: |
-          set -e
           python3 -m py_compile config/includes.chroot/usr/local/bin/arecson-mando.py
-          test -f config/includes.chroot/etc/systemd/system/arecson-mando.service
-          test -f config/includes.chroot/etc/modules-load.d/arecson-uinput.conf
-          echo "Integración del mando: OK"
 
-      - name: Configurar Debian Trixie
-        run: |
-          set -e
-          sudo mkdir -p config/package-lists
-          for package in python3-serial python3-evdev kmod syslinux-utils; do
-            grep -qx "$package" config/package-lists/arecson.list.chroot || \
-              echo "$package" | sudo tee -a config/package-lists/arecson.list.chroot
-          done
       - name: Preparar arranque ISOLINUX
         run: |
-          set -e
-          sudo mkdir -p config/bootloaders/isolinux
-
+          set -euo pipefail
           TEMPLATE=/usr/share/live/build/bootloaders/isolinux
           DEST=config/bootloaders/isolinux
 
           test -d "$TEMPLATE"
-          sudo find "$TEMPLATE" -maxdepth 1 -type f \
+          find "$TEMPLATE" -maxdepth 1 -type f \
             -exec cp -f {} "$DEST/" \;
 
           test -f /usr/lib/ISOLINUX/isolinux.bin
-          sudo cp -f /usr/lib/ISOLINUX/isolinux.bin "$DEST/"
+          cp -f /usr/lib/ISOLINUX/isolinux.bin "$DEST/"
 
           MODULES=/usr/lib/syslinux/modules/bios
           test -d "$MODULES"
-          sudo find "$MODULES" -maxdepth 1 -type f -name '*.c32' \
+          find "$MODULES" -maxdepth 1 -type f -name '*.c32' \
             -exec cp -f {} "$DEST/" \;
 
           test -f "$DEST/isolinux.bin"
           test -f "$DEST/vesamenu.c32"
           test -z "$(find "$DEST" -type l -print -quit)"
 
-          echo "Plantillas ISOLINUX preparadas correctamente"
-
       - name: Construir ARECSON NEXUS
         run: |
           set -o pipefail
-          grep -qx 'syslinux-utils' config/package-lists/arecson.list.chroot
           sudo lb build 2>&1 | tee arecson-build.log
 
       - name: Comprobar ISO generada
         if: success()
         run: |
-          set -e
+          set -euo pipefail
           ISO=$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)
-          if [ -z "$ISO" ]; then
-            echo "ERROR: no se ha generado ninguna ISO"
+          test -n "$ISO" || {
+            echo "ERROR: no se generó ISO"
             exit 1
-          fi
+          }
           ls -lh "$ISO"
-          echo "ISO generada: $ISO"
+          file "$ISO"
 
       - name: Publicar ISO ARECSON NEXUS
         if: success()
