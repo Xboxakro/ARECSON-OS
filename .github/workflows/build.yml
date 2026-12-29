@@ -1,3 +1,4 @@
+
 name: Construir ARECSON OS
 
 on:
@@ -18,7 +19,7 @@ jobs:
       - name: Descargar proyecto
         uses: actions/checkout@v4
 
-      - name: Preparar herramientas
+      - name: Instalar herramientas
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -38,6 +39,7 @@ jobs:
         run: |
           mkdir -p config/package-lists
           mkdir -p config/includes.chroot/etc
+          mkdir -p config/archives
 
           cat > config/package-lists/arecson.list.chroot <<'PACKAGES'
           live-boot
@@ -79,9 +81,8 @@ jobs:
           VERSION_ID="1.0"
           OSRELEASE
 
-             - name: Configurar constructor Debian
+      - name: Configurar constructor Debian
         run: |
-          mkdir -p config/archives
           sudo lb config \
             --mode debian \
             --distribution trixie \
@@ -94,7 +95,8 @@ jobs:
             --mirror-binary https://deb.debian.org/debian \
             --security false
 
-          echo "deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware" | sudo tee config/archives/security.list.chroot
+          echo "deb https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware" \
+            | sudo tee config/archives/security.list.chroot
 
       - name: Construir ISO
         run: |
@@ -103,7 +105,7 @@ jobs:
       - name: Publicar ISO
         uses: actions/upload-artifact@v4
         with:
-          name: ARECSON_OS
+          name: ARECSON-OS
           path: live-image-amd64.hybrid.iso
           if-no-files-found: error
           retention-days: 7
