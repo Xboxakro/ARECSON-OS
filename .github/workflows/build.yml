@@ -412,8 +412,11 @@ jobs:
 
           rm -f config/binary config/bootstrap config/chroot config/common config/source
 
-          lb config \
+            lb config \
+            lb config \
             --ignore-system-defaults \
+            --mode debian \
+            --distribution trixie \
             --distribution trixie \
             --architectures amd64 \
             --linux-packages linux-image \
