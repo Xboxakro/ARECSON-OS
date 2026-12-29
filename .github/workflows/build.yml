@@ -285,3 +285,55 @@ jobs:
             grep -qx "$package" config/package-lists/arecson.list.chroot || \
               echo "$package" | sudo tee -a config/package-lists/arecson.list.chroot
           done
+      - name: Preparar arranque ISOLINUX
+        run: |
+          set -e
+          sudo mkdir -p config/bootloaders/isolinux
+
+          TEMPLATE=/usr/share/live/build/bootloaders/isolinux
+          DEST=config/bootloaders/isolinux
+
+          test -d "$TEMPLATE"
+          sudo find "$TEMPLATE" -maxdepth 1 -type f \
+            -exec cp -f {} "$DEST/" \;
+
+          test -f /usr/lib/ISOLINUX/isolinux.bin
+          sudo cp -f /usr/lib/ISOLINUX/isolinux.bin "$DEST/"
+
+          MODULES=/usr/lib/syslinux/modules/bios
+          test -d "$MODULES"
+          sudo find "$MODULES" -maxdepth 1 -type f -name '*.c32' \
+            -exec cp -f {} "$DEST/" \;
+
+          test -f "$DEST/isolinux.bin"
+          test -f "$DEST/vesamenu.c32"
+          test -z "$(find "$DEST" -type l -print -quit)"
+
+          echo "Plantillas ISOLINUX preparadas correctamente"
+
+      - name: Construir ARECSON NEXUS
+        run: |
+          set -o pipefail
+          grep -qx 'syslinux-utils' config/package-lists/arecson.list.chroot
+          sudo lb build 2>&1 | tee arecson-build.log
+
+      - name: Comprobar ISO generada
+        if: success()
+        run: |
+          set -e
+          ISO=$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)
+          if [ -z "$ISO" ]; then
+            echo "ERROR: no se ha generado ninguna ISO"
+            exit 1
+          fi
+          ls -lh "$ISO"
+          echo "ISO generada: $ISO"
+
+      - name: Publicar ISO ARECSON NEXUS
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARECSON-NEXUS-1.0-ISO
+          path: "*.iso"
+          if-no-files-found: error
+          retention-days: 14
