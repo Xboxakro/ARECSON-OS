@@ -181,7 +181,7 @@ jobs:
           Terminal=false
           Categories=System;
           EOF
-       - name: Integrar mando PS2 ESP32
+      - name: Integrar mando PS2 ESP32
         run: |
           set -euo pipefail
 
