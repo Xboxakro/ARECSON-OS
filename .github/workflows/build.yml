@@ -132,7 +132,7 @@ jobs:
           python3
           python3-pyside6.qtwidgets
           python3-numpy
-          python3-sounddevice
+          python3-pip
           python3-soundfile
           libportaudio2
           libsndfile1
