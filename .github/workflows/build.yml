@@ -41,6 +41,8 @@ jobs:
           mkdir -p config/package-lists
           mkdir -p config/archives
           mkdir -p config/includes.chroot/etc
+          mkdir -p config/includes.chroot/usr/local/bin
+          mkdir -p config/includes.chroot/usr/share/applications
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
@@ -69,8 +71,12 @@ jobs:
           plasma-nm
           plasma-pa
           systemsettings
+          kdialog
+          policykit-1
+          pkexec
 
           firefox-esr
+          chromium
           brave-browser
 
           vlc
@@ -78,12 +84,29 @@ jobs:
           audacity
           mixxx
           handbrake
+          kdenlive
+          ardour
+          hydrogen
+          lmms
 
           retroarch
           kodi
           wine
           winetricks
+          steam-installer
+          gamemode
+          mangohud
 
+          gimp
+          inkscape
+          libreoffice
+          gparted
+          synaptic
+          filezilla
+          qbittorrent
+          keepassxc
+
+          flatpak
           pipewire
           wireplumber
           pavucontrol
@@ -101,6 +124,7 @@ jobs:
           p7zip-full
           htop
           fastfetch
+          firefox-esr
 
           firmware-linux
           firmware-linux-nonfree
@@ -122,12 +146,122 @@ jobs:
           VERSION_ID="2.0"
           OSRELEASE
 
+          cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'ASSISTANT'
+          #!/bin/bash
+
+          TITLE="ARECSON Assistant"
+
+          while true; do
+            CATEGORY=$(kdialog --title "$TITLE" --menu \
+              "¿Qué tipo de programa quieres instalar?" \
+              browser "Navegadores de Internet" \
+              dj "DJ y producción musical" \
+              video "Vídeo y grabación" \
+              image "Imagen y diseño" \
+              office "Oficina y utilidades" \
+              games "Juegos" \
+              search "Buscar programas en los repositorios" \
+              exit "Salir")
+
+            [ -z "$CATEGORY" ] && exit 0
+
+            case "$CATEGORY" in
+              browser)
+                OPTIONS=("firefox-esr" "Firefox ESR"
+                         "chromium" "Chromium"
+                         "brave-browser" "Brave")
+                ;;
+              dj)
+                OPTIONS=("mixxx" "Mixxx DJ"
+                         "ardour" "Ardour"
+                         "hydrogen" "Hydrogen"
+                         "lmms" "LMMS")
+                ;;
+              video)
+                OPTIONS=("vlc" "VLC"
+                         "obs-studio" "OBS Studio"
+                         "kdenlive" "Kdenlive"
+                         "handbrake" "HandBrake")
+                ;;
+              image)
+                OPTIONS=("gimp" "GIMP"
+                         "inkscape" "Inkscape")
+                ;;
+              office)
+                OPTIONS=("libreoffice" "LibreOffice"
+                         "filezilla" "FileZilla"
+                         "qbittorrent" "qBittorrent"
+                         "keepassxc" "KeePassXC"
+                         "gparted" "GParted"
+                         "synaptic" "Synaptic")
+                ;;
+              games)
+                OPTIONS=("steam-installer" "Steam"
+                         "retroarch" "RetroArch"
+                         "kodi" "Kodi"
+                         "wine" "Wine"
+                         "winetricks" "Winetricks")
+                ;;
+              search)
+                QUERY=$(kdialog --title "$TITLE" --inputbox \
+                  "Escribe el nombre o tipo de programa que buscas:")
+                [ -z "$QUERY" ] && continue
+                RESULT=$(apt-cache search "$QUERY" | head -30)
+                if [ -z "$RESULT" ]; then
+                  kdialog --sorry "No se encontraron resultados."
+                else
+                  kdialog --title "Resultados de búsqueda" \
+                    --msgbox "$RESULT"
+                fi
+                continue
+                ;;
+              exit)
+                exit 0
+                ;;
+            esac
+
+            MENU=()
+            for ((i=0; i<${#OPTIONS[@]}; i+=2)); do
+              MENU+=("${OPTIONS[i]}" "${OPTIONS[i+1]}")
+            done
+
+            PACKAGE=$(kdialog --title "$TITLE" --menu \
+              "Selecciona el programa que quieres instalar:" "${MENU[@]}")
+
+            [ -z "$PACKAGE" ] && continue
+
+            kdialog --title "$TITLE" --yesno \
+              "¿Quieres instalar $PACKAGE?"
+
+            [ $? -ne 0 ] && continue
+
+            konsole -e pkexec apt-get install -y "$PACKAGE"
+
+            kdialog --title "$TITLE" --msgbox \
+              "Proceso de instalación terminado. Si hubo algún error, revisa la terminal."
+          done
+          ASSISTANT
+
+          chmod +x config/includes.chroot/usr/local/bin/arecson-assistant
+
+          cat > config/includes.chroot/usr/share/applications/arecson-assistant.desktop <<'DESKTOP'
+          [Desktop Entry]
+          Name=ARECSON Assistant
+          Comment=Instala programas en ARECSON OS
+          Exec=arecson-assistant
+          Icon=system-software-install
+          Terminal=false
+          Type=Application
+          Categories=System;Settings;
+          DESKTOP
+
       - name: Configurar constructor Debian
         run: |
           sudo lb config \
             --mode debian \
             --distribution trixie \
             --architectures amd64 \
+            --initsystem systemd \
             --binary-images iso-hybrid \
             --debian-installer live \
             --archive-areas "main contrib non-free non-free-firmware" \
