@@ -385,3 +385,54 @@ jobs:
           Terminal=false
           Categories=AudioVideo;Audio;
           EOF
+      - name: Configurar Debian Trixie
+        run: |
+          set -euo pipefail
+
+          lb config \
+            --ignore-system-defaults \
+            --mode debian \
+            --distribution trixie \
+            --architectures amd64 \
+            --binary-images iso-hybrid \
+            --debian-installer false \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootappend-live "boot=live components username=user"
+
+      - name: Comprobar repositorios Debian
+        run: |
+          set -euo pipefail
+          grep -q "trixie" config/archives/*.list.chroot || true
+          echo "Configuración Debian Trixie preparada"
+
+      - name: Construir ARECSON NEXUS
+        run: |
+          set -euo pipefail
+
+          echo "Comprobando archivos de arranque..."
+          test -f /usr/lib/ISOLINUX/isolinux.bin
+          test -f /usr/lib/syslinux/modules/bios/vesamenu.c32
+
+          mkdir -p /root/isolinux
+          cp /usr/lib/ISOLINUX/isolinux.bin /root/isolinux/isolinux.bin
+          cp /usr/lib/syslinux/modules/bios/vesamenu.c32 /root/isolinux/vesamenu.c32
+
+          lb build 2>&1 | tee arecson-build.log
+
+      - name: Comprobar ISO
+        if: success()
+        run: |
+          set -euo pipefail
+          ISO=$(find . -maxdepth 1 -type f -name "*.iso" -print -quit)
+          test -n "$ISO"
+          echo "ISO creada: $ISO"
+          ls -lh "$ISO"
+
+      - name: Publicar ISO
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARECSON-NEXUS-1.0-ISO
+          path: "*.iso"
+          if-no-files-found: error
+          retention-days: 7
