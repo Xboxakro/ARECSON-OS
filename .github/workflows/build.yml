@@ -49,6 +49,11 @@ jobs:
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/etc/systemd/system
           mkdir -p config/hooks/normal
+          mkdir -p config/archives
+
+          cat > config/archives/security.list.chroot <<'EOF'
+          deb http://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
+          EOF
       - name: Preparar paquetes ARECSON
         run: |
           set -euo pipefail
