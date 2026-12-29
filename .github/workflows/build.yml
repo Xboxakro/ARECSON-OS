@@ -147,7 +147,7 @@ jobs:
           VERSION="1.0"
           VERSION_ID="1.0"
           EOF
-          - name: Crear ARECSON Assistant
+       - name: Crear ARECSON Assistant
         run: |
           set -euo pipefail
 
@@ -406,7 +406,7 @@ jobs:
           Terminal=false
           Categories=AudioVideo;Audio;
           EOF
-                - name: Configurar Debian Trixie
+       - name: Configurar Debian Trixie
         run: |
           set -euo pipefail
 
