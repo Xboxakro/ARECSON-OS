@@ -72,7 +72,7 @@ jobs:
           plasma-pa
           systemsettings
           kdialog
-          policykit-1
+          polkitd
           pkexec
 
           firefox-esr
