@@ -112,3 +112,160 @@ jobs:
           live-config
           live-config-systemd
           EOF
+      - name: Identidad ARECSON
+        run: |
+          set -euo pipefail
+
+          cat > config/includes.chroot/etc/os-release <<'EOF'
+          PRETTY_NAME="ARECSON NEXUS 1.0"
+          NAME="ARECSON NEXUS"
+          VERSION="1.0"
+          VERSION_ID="1.0"
+          ID=arecson
+          ID_LIKE=debian
+          HOME_URL="https://github.com/Xboxakro/ARECSON-OS"
+          EOF
+
+      - name: Crear ARECSON Assistant
+        run: |
+          set -euo pipefail
+
+          cat > config/includes.chroot/usr/local/bin/arecson-assistant <<'EOF'
+          #!/bin/bash
+          clear
+          echo "================================"
+          echo "       ARECSON ASSISTANT"
+          echo "================================"
+          echo
+          echo "Bienvenido a ARECSON NEXUS 1.0"
+          echo
+          echo "Sistema personalizado ARECSON."
+          echo
+          read -rp "Pulsa ENTER para salir..."
+          EOF
+
+          chmod +x config/includes.chroot/usr/local/bin/arecson-assistant
+
+      - name: Integrar mando PS2 ESP32
+        run: |
+          set -euo pipefail
+
+          cat > config/includes.chroot/usr/local/bin/arecson-mando.py <<'PYEOF'
+          #!/usr/bin/env python3
+          import serial
+          import glob
+          from evdev import UInput, ecodes as e
+
+          MAPA = {
+              0: e.BTN_SELECT,
+              1: e.BTN_THUMBL,
+              2: e.BTN_THUMBR,
+              3: e.BTN_START,
+              8: e.BTN_TL2,
+              9: e.BTN_TR2,
+              10: e.BTN_TL,
+              11: e.BTN_TR,
+              12: e.BTN_Y,
+              13: e.BTN_B,
+              14: e.BTN_A,
+              15: e.BTN_X,
+          }
+
+          def buscar_puerto():
+              puertos = glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*')
+              return puertos[0] if puertos else None
+
+          puerto = buscar_puerto()
+          if not puerto:
+              print("ARECSON: mando ESP32 no detectado")
+              raise SystemExit(1)
+
+          teclas = list(MAPA.values()) + [
+              e.BTN_DPAD_UP, e.BTN_DPAD_RIGHT,
+              e.BTN_DPAD_DOWN, e.BTN_DPAD_LEFT
+          ]
+
+          with UInput({
+              e.EV_KEY: teclas,
+              e.EV_ABS: [
+                  (e.ABS_X, (0, 255, 0, 0)),
+                  (e.ABS_Y, (0, 255, 0, 0)),
+                  (e.ABS_RX, (0, 255, 0, 0)),
+                  (e.ABS_RY, (0, 255, 0, 0))
+              ]
+          }, name="ARECSON PS2 Controller") as ui:
+
+              with serial.Serial(puerto, 115200, timeout=1) as ser:
+                  while True:
+                      linea = ser.readline().decode(errors="ignore").strip()
+                      if not linea:
+                          continue
+
+                      try:
+                          partes = linea.split(",")
+                          if len(partes) != 5:
+                              continue
+
+                          botones = int(partes[0])
+                          ejes = [
+                              max(0, min(255, int(v)))
+                              for v in partes[1:]
+                          ]
+
+                          for bit, tecla in MAPA.items():
+                              ui.write(
+                                  e.EV_KEY,
+                                  tecla,
+                                  int(bool(botones & (1 << bit)))
+                              )
+
+                          dpad = [
+                              e.BTN_DPAD_UP,
+                              e.BTN_DPAD_RIGHT,
+                              e.BTN_DPAD_DOWN,
+                              e.BTN_DPAD_LEFT
+                          ]
+
+                          for i, tecla in enumerate(dpad, start=4):
+                              ui.write(
+                                  e.EV_KEY,
+                                  tecla,
+                                  int(bool(botones & (1 << i)))
+                              )
+
+                          for eje, valor in zip(
+                              [e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY],
+                              ejes
+                          ):
+                              ui.write(e.EV_ABS, eje, valor)
+
+                          ui.syn()
+
+                      except (ValueError, IndexError):
+                          continue
+          PYEOF
+
+          chmod +x config/includes.chroot/usr/local/bin/arecson-mando.py
+
+      - name: Crear servicio del mando
+        run: |
+          set -euo pipefail
+
+          cat > config/includes.chroot/etc/systemd/system/arecson-mando.service <<'EOF'
+          [Unit]
+          Description=ARECSON PS2 ESP32 Controller
+          After=multi-user.target
+
+          [Service]
+          Type=simple
+          ExecStart=/usr/local/bin/arecson-mando.py
+          Restart=always
+          RestartSec=3
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          ln -sf ../arecson-mando.service \
+            config/includes.chroot/etc/systemd/system/multi-user.target.wants/arecson-mando.service
