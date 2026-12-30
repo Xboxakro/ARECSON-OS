@@ -573,7 +573,7 @@ jobs:
           file "$ISO"
           sha256sum "$ISO"
 
-            - name: Publicar ISO ARECSON NEXUS 1.0
+      - name: Publicar ISO ARECSON NEXUS 1.0
         if: success()
         uses: actions/upload-artifact@v4
         with:
