@@ -1,3 +1,4 @@
+
 name: ARECSON NEXUS 1.0 - MX Linux 25.4 KDE
 
 on:
@@ -23,7 +24,7 @@ jobs:
           sudo apt-get install -y \
             git debootstrap genisoimage xorriso \
             syslinux-utils squashfs-tools zsync expect \
-            uc-tool-mx isolinux grub-pc-bin \
+            isolinux grub-pc-bin \
             grub-efi-amd64-bin mtools dosfstools \
             rsync curl wget gpg pigz zstd \
             python3 ca-certificates
@@ -32,7 +33,6 @@ jobs:
         run: |
           git clone --depth 1 \
             https://github.com/MX-Linux/build-iso-mx.git
-          cd build-iso-mx
 
       - name: Configurar ARECSON NEXUS
         working-directory: build-iso-mx
