@@ -300,7 +300,9 @@ jobs:
             <text x="202" y="116" fill="#fff" font-family="DejaVu Sans" font-size="48" font-weight="700">ARECSON</text>
             <text x="205" y="164" fill="#67e8e1" font-family="DejaVu Sans" font-size="30" letter-spacing="9">NEXUS</text>
           </svg>
-          EOF          cat > /tmp/arecson-wallpaper.svg <<'EOF'
+          EOF
+
+          cat > /tmp/arecson-wallpaper.svg <<'EOF'
           <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
             <defs>
               <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -366,8 +368,7 @@ jobs:
           Exec=/usr/local/bin/arecson-wallpaper
           X-KDE-autostart-after=panel
           EOF
-
-      - name: Identidad ARECSON
+                - name: Identidad ARECSON
         run: |
           set -euo pipefail
           mkdir -p config/includes.chroot/etc
