@@ -50,7 +50,7 @@ jobs:
             --archive-areas "main contrib non-free non-free-firmware" \
             --binary-image iso-hybrid \
             --bootloaders "syslinux grub-efi" \
-            --bootappend-live "boot=live components username=user locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
+            --bootappend-live "boot=live components username=user locales=es_ES.UTF-8 keyboard-layouts=es" \
             --apt-recommends true \
             --mirror-bootstrap https://deb.debian.org/debian/ \
             --mirror-chroot https://deb.debian.org/debian/ \
@@ -71,16 +71,24 @@ jobs:
       - name: Preparar repositorio Brave
         run: |
           set -euo pipefail
+
           mkdir -p config/archives
-          mkdir -p config/includes.chroot/usr/share/keyrings
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
-            -o config/includes.chroot/usr/share/keyrings/brave-browser-archive-keyring.gpg
+            -o config/archives/brave.key.chroot
 
-          test -s config/includes.chroot/usr/share/keyrings/brave-browser-archive-keyring.gpg
+          cp config/archives/brave.key.chroot \
+            config/archives/brave.key.binary
+
+          test -s config/archives/brave.key.chroot
+          test -s config/archives/brave.key.binary
 
           cat > config/archives/brave.list.chroot <<'EOF'
+          deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
+          EOF
+
+          cat > config/archives/brave.list.binary <<'EOF'
           deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
           EOF
 
@@ -166,20 +174,21 @@ jobs:
       - name: Configurar idioma y teclado
         run: |
           set -euo pipefail
-          mkdir -p config/includes.chroot/etc/default
+          ROOT=config/includes.chroot
+          mkdir -p "$ROOT/etc/default"
 
-          cat > config/includes.chroot/etc/locale.gen <<'EOF'
+          cat > "$ROOT/etc/locale.gen" <<'EOF'
           es_ES.UTF-8 UTF-8
           en_US.UTF-8 UTF-8
           fr_FR.UTF-8 UTF-8
           EOF
 
-          cat > config/includes.chroot/etc/default/locale <<'EOF'
+          cat > "$ROOT/etc/default/locale" <<'EOF'
           LANG=es_ES.UTF-8
           LANGUAGE=es_ES:es
           EOF
 
-          cat > config/includes.chroot/etc/default/keyboard <<'EOF'
+          cat > "$ROOT/etc/default/keyboard" <<'EOF'
           XKBMODEL="pc105"
           XKBLAYOUT="es"
           XKBVARIANT=""
@@ -187,7 +196,9 @@ jobs:
           BACKSPACE="guess"
           EOF
 
-          echo "Europe/Madrid" > config/includes.chroot/etc/timezone
+          echo "Europe/Madrid" > "$ROOT/etc/timezone"
+          ln -snf /usr/share/zoneinfo/Europe/Madrid \
+            "$ROOT/etc/localtime"
 
           mkdir -p config/hooks/normal
           cat > config/hooks/normal/010-idioma.hook.chroot <<'EOF'
@@ -257,7 +268,7 @@ jobs:
           Type=Application
           Name=YouTube
           Comment=Abrir YouTube con Brave
-          Exec=brave-browser-stable https://www.youtube.com
+          Exec=brave-browser https://www.youtube.com
           Icon=brave-browser
           Terminal=false
           Categories=AudioVideo;Network;
@@ -385,7 +396,7 @@ jobs:
           Type=Application
           Name=YouTube
           Comment=Abrir YouTube con Brave
-          Exec=brave-browser-stable https://www.youtube.com
+          Exec=brave-browser https://www.youtube.com
           Icon=brave-browser
           Terminal=false
           Categories=AudioVideo;Network;
