@@ -223,7 +223,8 @@ jobs:
             minLength: 6
             maxLength: -1
           EOF
-                - name: Configurar KDE y arranque automático
+
+      - name: Configurar KDE y arranque automático
         run: |
           set -euo pipefail
 
@@ -367,8 +368,7 @@ jobs:
           Exec=/usr/local/bin/arecson-wallpaper
           X-KDE-autostart-after=panel
           EOF
-
-      - name: Identidad ARECSON
+                - name: Identidad ARECSON
         run: |
           set -euo pipefail
           mkdir -p config/includes.chroot/etc
