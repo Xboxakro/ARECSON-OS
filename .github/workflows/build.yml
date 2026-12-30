@@ -215,6 +215,7 @@ jobs:
       - name: Configurar Calamares
         run: |
           set -euo pipefail
+
           ROOT=config/includes.chroot
           mkdir -p "$ROOT/etc/calamares/modules"
 
@@ -227,12 +228,7 @@ jobs:
             minLength: 6
             maxLength: -1
           EOF
-
-          # No sustituir el ayudante oficial de Debian.
-          # Evitar el apt-get update personalizado que fallaba
-          # al intentar acceder al medio live.
-          test -s /usr/share/calamares/helpers/calamares-bootloader-config
-      - name: Configurar KDE y arranque automático
+                - name: Configurar KDE y arranque automático
         run: |
           set -euo pipefail
 
