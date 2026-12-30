@@ -1,88 +1,51 @@
 
-name: ARECSON NEXUS 1.0 - MX Linux 25.4 KDE
+#!/usr/bin/env bash
+set -Eeuo pipefail
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+export DEBIAN_FRONTEND=noninteractive
 
-permissions:
-  contents: read
+if [[ $EUID -ne 0 ]]; then
+    echo "Ejecuta este constructor como root."
+    exit 1
+fi
 
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
+command -v lb >/dev/null 2>&1 || {
+    echo "Falta live-build."
+    exit 1
+}
 
-    steps:
-      - name: Preparar espacio y dependencias
-        run: |
-          set -euxo pipefail
-          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
-          sudo apt-get update
-          sudo apt-get install -y \
-            git debootstrap genisoimage xorriso \
-            syslinux-utils squashfs-tools zsync expect \
-            isolinux grub-pc-bin \
-            grub-efi-amd64-bin mtools dosfstools \
-            rsync curl wget gpg pigz zstd \
-            python3 ca-certificates
+mkdir -p config/package-lists
+mkdir -p config/hooks/live
+mkdir -p config/includes.chroot
+mkdir -p config/includes.installer
 
-      - name: Descargar constructor oficial MX
-        run: |
-          git clone --depth 1 \
-            https://github.com/MX-Linux/build-iso-mx.git
+lb clean --purge || true
 
-      - name: Configurar ARECSON NEXUS
-        working-directory: build-iso-mx
-        run: |
-          set -euxo pipefail
+lb config noauto \
+    --mode debian \
+    --distribution bookworm \
+    --debian-installer-distribution bookworm \
+    --architectures amd64 \
+    --binary-images iso-hybrid \
+    --archive-areas "main contrib non-free non-free-firmware" \
+    --debian-installer live \
+    --debian-installer-gui true \
+    --apt-recommends true \
+    --bootappend-live "boot=live components locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
+    --iso-application "ARECSON NEXUS 1.0" \
+    --iso-volume "ARECSON_NEXUS_1" \
+    --iso-publisher "ARECSON" \
+    --iso-preparer "ARECSON NEXUS"
 
-          cat > Input/defaults-local <<'EOF'
-          DISTRO_NAME="ARECSON_NEXUS"
-          DISTRO_VERSION="25.4_NEXUS"
-          DISTRO_FAMILY="debian"
-          DEBIAN_RELEASE="trixie"
-          DEFAULTDESKTOP="KDE"
-          ISO_FLAV="mxkde"
-          THEME="mxkde"
-          ARCH="amd64"
-          ENABLE_LOCALES="Single"
-          LOCALE="es_ES.UTF-8"
-          TIME_ZONE="Europe/Madrid"
-          NEW_HOSTNAME="arecson"
-          LIVE_USER="demo"
-          ARECSON_NEXUS_LIVE_BOOT_OPTIONS="quiet splash=v"
-          SIGN_FILES=""
-          EOF
+lb build
 
-          grep -q 'RELEASEVERSION="25.4"' Input/defaults-system
-          grep -q 'DEBIAN_RELEASE="trixie"' Input/defaults-system
-          grep -q 'DEFAULTDESKTOP="KDE"' Input/defaults-kde
+ISO=$(find . -maxdepth 1 -type f -name '*.iso' -size +500M -print -quit)
 
-      - name: Construir ISO MX Linux
-        working-directory: build-iso-mx
-        run: |
-          set -euxo pipefail
-          sudo ./build-iso -a --no-sign \
-            --user-default defaults-kde
+if [[ -z "$ISO" ]]; then
+    echo "ERROR: no se ha generado ninguna ISO válida."
+    exit 1
+fi
 
-      - name: Localizar y comprobar ISO
-        id: iso
-        working-directory: build-iso-mx
-        run: |
-          set -euxo pipefail
-          ISO=$(find Remaster/iso-files -maxdepth 1 -type f -name '*.iso' -size +500M -print -quit)
-          test -n "$ISO"
-          file "$ISO"
-          sha256sum "$ISO"
-          echo "path=$ISO" >> "$GITHUB_OUTPUT"
-
-      - name: Publicar ISO
-        uses: actions/upload-artifact@v4
-        with:
-          name: ARECSON-NEXUS-1.0-MX-KDE-25.4
-          path: build-iso-mx/${{ steps.iso.outputs.path }}
-          if-no-files-found: error
-          retention-days: 7
+echo "ISO generada:"
+file "$ISO"
+sha256sum "$ISO"
