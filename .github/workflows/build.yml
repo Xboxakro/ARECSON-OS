@@ -1,5 +1,5 @@
 
-name: Construir ARECSON NEXUS 2.1
+name: Construir ARECSON NEXUS 1.0
 
 on:
   workflow_dispatch:
@@ -30,12 +30,13 @@ jobs:
             squashfs-tools xorriso genisoimage \
             isolinux syslinux-common syslinux-utils \
             grub-pc-bin grub-efi-amd64-bin \
-            mtools dosfstools rsync file python3
+            mtools dosfstools rsync file python3 \
+            librsvg2-bin
 
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar ARECSON NEXUS 2.1
+      - name: Configurar ARECSON NEXUS 1.0
         run: |
           set -euo pipefail
           rm -rf config
@@ -49,8 +50,8 @@ jobs:
             --archive-areas "main contrib non-free non-free-firmware" \
             --binary-image iso-hybrid \
             --bootloaders "syslinux grub-efi" \
-            --bootappend-live "boot=live components username=user locales=es_ES.UTF-8 keyboard-layouts=es" \
-            --apt-recommends false \
+            --bootappend-live "boot=live components username=user locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
+            --apt-recommends true \
             --mirror-bootstrap https://deb.debian.org/debian/ \
             --mirror-chroot https://deb.debian.org/debian/ \
             --mirror-chroot-security https://security.debian.org/debian-security/ \
@@ -60,9 +61,9 @@ jobs:
             --updates true \
             --firmware-chroot true \
             --firmware-binary true \
-            --image-name ARECSON-NEXUS-2.1 \
-            --iso-volume ARECSON_NEXUS_2_1 \
-            --iso-application "ARECSON NEXUS 2.1" \
+            --image-name ARECSON-NEXUS-1.0 \
+            --iso-volume ARECSON_NEXUS_1_0 \
+            --iso-application "ARECSON NEXUS 1.0" \
             --iso-publisher "ARECSON"
 
           grep -q trixie config/bootstrap
@@ -71,15 +72,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p config/archives
+          mkdir -p config/includes.chroot/usr/share/keyrings
 
           curl -fsSL \
             https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
-            -o config/archives/brave-archive-keyring.gpg.key.chroot
+            -o config/includes.chroot/usr/share/keyrings/brave-browser-archive-keyring.gpg
 
-          test -s config/archives/brave-archive-keyring.gpg.key.chroot
+          test -s config/includes.chroot/usr/share/keyrings/brave-browser-archive-keyring.gpg
 
           cat > config/archives/brave.list.chroot <<'EOF'
-          deb [signed-by=/etc/apt/trusted.gpg.d/brave-archive-keyring.gpg.key.chroot.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
+          deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main
           EOF
 
       - name: Preparar paquetes del sistema
@@ -97,11 +99,15 @@ jobs:
           task-kde-desktop
           plasma-desktop
           plasma-workspace
+          plasma-workspace-x11
           kwin-x11
           sddm
+          sddm-theme-breeze
           xserver-xorg
           xserver-xorg-core
           xserver-xorg-video-intel
+          xserver-xorg-video-fbdev
+          xserver-xorg-video-vesa
           mesa-utils
           konsole
           dolphin
@@ -152,21 +158,25 @@ jobs:
           hunspell-es
           aspell-es
           hyphen-es
+          plymouth
+          librsvg2-bin
+          fonts-dejavu-core
           EOF
 
-      - name: Configurar idioma y teclado español
+      - name: Configurar idioma y teclado
         run: |
           set -euo pipefail
           mkdir -p config/includes.chroot/etc/default
 
           cat > config/includes.chroot/etc/locale.gen <<'EOF'
           es_ES.UTF-8 UTF-8
+          en_US.UTF-8 UTF-8
+          fr_FR.UTF-8 UTF-8
           EOF
 
           cat > config/includes.chroot/etc/default/locale <<'EOF'
           LANG=es_ES.UTF-8
           LANGUAGE=es_ES:es
-          LC_ALL=es_ES.UTF-8
           EOF
 
           cat > config/includes.chroot/etc/default/keyboard <<'EOF'
@@ -189,10 +199,9 @@ jobs:
 
           chmod +x config/hooks/normal/010-idioma.hook.chroot
 
-      - name: Configurar Calamares e instalación
+      - name: Configurar Calamares
         run: |
           set -euo pipefail
-
           mkdir -p config/includes.chroot/etc/calamares/modules
 
           cat > config/includes.chroot/etc/calamares/modules/users.conf <<'EOF'
@@ -205,24 +214,44 @@ jobs:
             maxLength: -1
           EOF
 
-      - name: Configurar escritorio KDE y pantalla
+      - name: Configurar KDE y arranque automático
         run: |
           set -euo pipefail
 
-          mkdir -p config/includes.chroot/etc/sddm.conf.d
+          ROOT=config/includes.chroot
 
-          cat > config/includes.chroot/etc/sddm.conf.d/10-arecson.conf <<'EOF'
+          mkdir -p "$ROOT/etc/sddm.conf.d"
+          mkdir -p "$ROOT/etc/X11/xorg.conf.d"
+          mkdir -p "$ROOT/etc/skel/Desktop"
+          mkdir -p "$ROOT/etc/skel/.config/autostart"
+          mkdir -p "$ROOT/usr/share/backgrounds/arecson"
+          mkdir -p "$ROOT/usr/share/pixmaps"
+          mkdir -p "$ROOT/usr/local/bin"
+
+          cat > "$ROOT/etc/sddm.conf.d/10-arecson.conf" <<'EOF'
           [General]
+          DisplayServer=x11
           HaltCommand=/usr/bin/systemctl poweroff
           RebootCommand=/usr/bin/systemctl reboot
 
           [Theme]
           Current=breeze
+
+          [Autologin]
+          User=user
+          Session=plasma.desktop
+          Relogin=false
           EOF
 
-          mkdir -p config/includes.chroot/etc/skel/Desktop
+          cat > "$ROOT/etc/X11/xorg.conf.d/20-arecson.conf" <<'EOF'
+          Section "Device"
+              Identifier "ARECSON Graphics"
+              Driver "modesetting"
+              Option "AccelMethod" "glamor"
+          EndSection
+          EOF
 
-          cat > config/includes.chroot/etc/skel/Desktop/arecson-youtube.desktop <<'EOF'
+          cat > "$ROOT/etc/skel/Desktop/arecson-youtube.desktop" <<'EOF'
           [Desktop Entry]
           Version=1.0
           Type=Application
@@ -234,36 +263,115 @@ jobs:
           Categories=AudioVideo;Network;
           EOF
 
-          cat > config/includes.chroot/etc/skel/Desktop/arecson-instalar.desktop <<'EOF'
+          cat > "$ROOT/etc/skel/Desktop/arecson-instalar.desktop" <<'EOF'
           [Desktop Entry]
           Version=1.0
           Type=Application
           Name=Instalar ARECSON NEXUS
           Comment=Instalar ARECSON en el disco duro
           Exec=pkexec calamares
-          Icon=system-software-install
+          Icon=/usr/share/pixmaps/arecson-nexus.svg
           Terminal=false
           Categories=System;
           EOF
 
-          chmod +x config/includes.chroot/etc/skel/Desktop/*.desktop
+          chmod +x "$ROOT/etc/skel/Desktop/"*.desktop
+
+          cat > "$ROOT/usr/share/pixmaps/arecson-nexus.svg" <<'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" width="640" height="240" viewBox="0 0 640 240">
+            <defs>
+              <linearGradient id="g" x2="1" y2="1">
+                <stop stop-color="#20d9d2"/>
+                <stop offset="1" stop-color="#4775ff"/>
+              </linearGradient>
+            </defs>
+            <rect width="640" height="240" rx="34" fill="#101827"/>
+            <path d="M56 172V68h30l56 65V68h31v104h-29L87 105v67z" fill="url(#g)"/>
+            <text x="202" y="116" fill="#fff" font-family="DejaVu Sans" font-size="48" font-weight="700">ARECSON</text>
+            <text x="205" y="164" fill="#67e8e1" font-family="DejaVu Sans" font-size="30" letter-spacing="9">NEXUS</text>
+          </svg>
+          EOF
+
+          cat > /tmp/arecson-wallpaper.svg <<'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+            <defs>
+              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                <stop stop-color="#07111f"/>
+                <stop offset=".55" stop-color="#101d32"/>
+                <stop offset="1" stop-color="#090d18"/>
+              </linearGradient>
+              <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+                <stop stop-color="#27e5d7"/>
+                <stop offset="1" stop-color="#4777ff"/>
+              </linearGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg)"/>
+            <circle cx="1450" cy="480" r="430" fill="#1b65a0" opacity=".12"/>
+            <path d="M0 870 Q480 700 920 900 T1920 760V1080H0Z" fill="#0b1425"/>
+            <g opacity=".17" stroke="#55c9e8" fill="none">
+              <path d="M0 170H1920M0 250H1920M0 330H1920M0 410H1920M0 490H1920M0 570H1920M0 650H1920M0 730H1920"/>
+              <path d="M180 0V1080M300 0V1080M420 0V1080M540 0V1080M660 0V1080M780 0V1080M900 0V1080M1020 0V1080M1140 0V1080M1260 0V1080M1380 0V1080M1500 0V1080M1620 0V1080M1740 0V1080"/>
+            </g>
+            <g transform="translate(170 310)">
+              <path d="M0 0h44v152h-44zM74 0h45l87 103V0h44v152h-43L118 48v104H74z" fill="url(#neon)"/>
+              <text x="285" y="75" fill="#f3f8ff" font-family="DejaVu Sans" font-size="108" font-weight="700" letter-spacing="5">ARECSON</text>
+              <text x="292" y="160" fill="#5fe4df" font-family="DejaVu Sans" font-size="64" letter-spacing="24">NEXUS</text>
+              <text x="298" y="222" fill="#91a8c5" font-family="DejaVu Sans" font-size="24" letter-spacing="8">DJ • AUDIO • CREATIVE SYSTEM</text>
+            </g>
+            <g transform="translate(1120 600) rotate(-8)">
+              <rect x="0" y="0" width="620" height="300" rx="34" fill="#101827" stroke="url(#neon)" stroke-width="8"/>
+              <rect x="28" y="25" width="564" height="250" rx="22" fill="#17263a" stroke="#35516e" stroke-width="3"/>
+              <circle cx="160" cy="145" r="94" fill="#0a1220" stroke="#54dcd9" stroke-width="8"/>
+              <circle cx="160" cy="145" r="60" fill="none" stroke="#718aa8" stroke-width="4"/>
+              <circle cx="460" cy="145" r="94" fill="#0a1220" stroke="#568cff" stroke-width="8"/>
+              <circle cx="460" cy="145" r="60" fill="none" stroke="#718aa8" stroke-width="4"/>
+              <rect x="275" y="55" width="70" height="180" rx="12" fill="#0b1422" stroke="#4b6887" stroke-width="3"/>
+              <rect x="292" y="90" width="36" height="8" rx="4" fill="#39e2d5"/>
+              <rect x="292" y="130" width="36" height="8" rx="4" fill="#5d91ff"/>
+              <g fill="#a5bdd6">
+                <circle cx="65" cy="55" r="9"/>
+                <circle cx="95" cy="55" r="9"/>
+                <circle cx="125" cy="55" r="9"/>
+                <circle cx="495" cy="55" r="9"/>
+                <circle cx="525" cy="55" r="9"/>
+                <circle cx="555" cy="55" r="9"/>
+              </g>
+            </g>
+            <text x="170" y="970" fill="#7891ae" font-family="DejaVu Sans" font-size="25" letter-spacing="6">MAKE YOUR SOUND</text>
+            <text x="1740" y="1010" text-anchor="end" fill="#526985" font-family="DejaVu Sans" font-size="22">ARECSON NEXUS 1.0</text>
+          </svg>
+          EOF
+
+          rsvg-convert -o "$ROOT/usr/share/backgrounds/arecson/arecson-nexus.png" /tmp/arecson-wallpaper.svg
+          test -s "$ROOT/usr/share/backgrounds/arecson/arecson-nexus.png"
+
+          cat > "$ROOT/usr/local/bin/arecson-wallpaper" <<'EOF'
+          #!/bin/bash
+          plasma-apply-wallpaperimage /usr/share/backgrounds/arecson/arecson-nexus.png || true
+          EOF
+          chmod +x "$ROOT/usr/local/bin/arecson-wallpaper"
+
+          cat > "$ROOT/etc/skel/.config/autostart/arecson-wallpaper.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ARECSON Wallpaper
+          Exec=/usr/local/bin/arecson-wallpaper
+          X-KDE-autostart-after=panel
+          EOF
 
       - name: Identidad ARECSON
         run: |
           set -euo pipefail
           mkdir -p config/includes.chroot/etc
 
-          cat > config/includes.chroot/etc/os-release <<'EOF'
-          PRETTY_NAME="ARECSON NEXUS 2.1"
-          NAME="ARECSON NEXUS"
-          VERSION="2.1"
-          VERSION_ID="2.1"
-          ID=arecson
-          ID_LIKE=debian
-          HOME_URL="https://github.com/Xboxakro/ARECSON-OS"
+          cat > config/includes.chroot/etc/arecson-release <<'EOF'
+          ARECSON NEXUS 1.0
+          Basado en Debian GNU/Linux 13 Trixie
           EOF
 
-          echo "ARECSON NEXUS 2.1" > config/includes.chroot/etc/issue
+          cat > config/includes.chroot/etc/issue <<'EOF'
+          ARECSON NEXUS 1.0 \n \l
+          EOF
 
       - name: Accesos directos ARECSON
         run: |
@@ -290,7 +398,7 @@ jobs:
           echo "       ARECSON ASSISTANT"
           echo "================================"
           echo
-          echo "Bienvenido a ARECSON NEXUS 2.1"
+          echo "Bienvenido a ARECSON NEXUS 1.0"
           read -rp "Pulsa ENTER para salir..."
           EOF
 
@@ -450,7 +558,7 @@ jobs:
 
           test -z "$(find "$DEST" -type l -print -quit)"
 
-      - name: Construir ARECSON NEXUS 2.1
+      - name: Construir ARECSON NEXUS 1.0
         run: |
           set -euo pipefail
           lb build 2>&1 | tee arecson-build.log
@@ -465,11 +573,6 @@ jobs:
           file "$ISO"
           sha256sum "$ISO"
 
-      - name: Publicar ISO ARECSON NEXUS 2.1
+      - name: Publicar ISO ARECSON NEXUS 1.0
         if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ARECSON-NEXUS-2.1-ISO
-          path: "*.iso"
-          if-no-files-found: error
-          retention-days: 14
+        uses: actions/
