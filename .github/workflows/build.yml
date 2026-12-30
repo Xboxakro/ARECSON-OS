@@ -123,6 +123,11 @@ jobs:
 
           calamares
           calamares-settings-debian
+          # GRUB para el sistema instalado
+          grub-common
+          grub2-common
+          grub-pc-bin
+          grub-efi-amd64-bin
 
           mixxx
           brave-browser
