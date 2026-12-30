@@ -73,7 +73,7 @@ jobs:
         working-directory: build-iso-mx
         run: |
           set -euxo pipefail
-          ISO=$(find . -type f -name '*.iso' -size +500M | head -n 1)
+          ISO=$(find Remaster/iso-files -maxdepth 1 -type f -name '*.iso' -size +500M -print -quit)
           test -n "$ISO"
           file "$ISO"
           sha256sum "$ISO"
