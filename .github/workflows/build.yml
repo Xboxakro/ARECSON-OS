@@ -368,7 +368,7 @@ jobs:
           Exec=/usr/local/bin/arecson-wallpaper
           X-KDE-autostart-after=panel
           EOF
-                - name: Identidad ARECSON
+        - name: Identidad ARECSON
         run: |
           set -euo pipefail
           mkdir -p config/includes.chroot/etc
