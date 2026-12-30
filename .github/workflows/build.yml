@@ -40,7 +40,7 @@ jobs:
           set -euxo pipefail
 
           cat > Input/defaults-local <<'EOF'
-          DISTRO_NAME="ARECSON NEXUS"
+          DISTRO_NAME="ARECSON_NEXUS"
           DISTRO_VERSION="25.4_NEXUS"
           DISTRO_FAMILY="debian"
           DEBIAN_RELEASE="trixie"
@@ -53,6 +53,7 @@ jobs:
           TIME_ZONE="Europe/Madrid"
           NEW_HOSTNAME="arecson"
           LIVE_USER="demo"
+          ARECSON_NEXUS_LIVE_BOOT_OPTIONS="quiet splash=v"
           SIGN_FILES=""
           EOF
 
