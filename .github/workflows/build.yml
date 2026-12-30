@@ -1,3 +1,4 @@
+
 name: Construir ARECSON NEXUS 1.0
 
 on:
@@ -123,7 +124,6 @@ jobs:
 
           calamares
           calamares-settings-debian
-          # GRUB para el sistema instalado
           grub-common
           grub2-common
           grub-pc-bin
@@ -213,12 +213,14 @@ jobs:
 
           chmod +x config/hooks/normal/010-idioma.hook.chroot
 
-      - name: Configurar Calamares
+      - name: Configurar Calamares y corregir GRUB
         run: |
           set -euo pipefail
-          mkdir -p config/includes.chroot/etc/calamares/modules
+          ROOT=config/includes.chroot
+          mkdir -p "$ROOT/etc/calamares/modules"
+          mkdir -p "$ROOT/usr/share/calamares/helpers"
 
-          cat > config/includes.chroot/etc/calamares/modules/users.conf <<'EOF'
+          cat > "$ROOT/etc/calamares/modules/users.conf" <<'EOF'
           ---
           setRootPassword: true
           doReusePassword: true
@@ -228,6 +230,38 @@ jobs:
             maxLength: -1
           EOF
 
+          cat > "$ROOT/usr/share/calamares/helpers/calamares-bootloader-config" <<'EOF'
+          #!/bin/bash
+          set -e
+
+          CHROOT=$(mount | grep proc | grep calamares | awk '{print $3}' | sed -e "s#/proc##g")
+
+          if [ -z "$CHROOT" ] || [ ! -d "$CHROOT/etc" ]; then
+              echo "ERROR: No se encuentra el sistema instalado de Calamares"
+              exit 2
+          fi
+
+          echo "Actualizando índices APT del sistema instalado..."
+          chroot "$CHROOT" apt-get update
+
+          if [ -d /sys/firmware/efi/efivars ]; then
+              echo "Instalando GRUB para UEFI..."
+              DEBIAN_FRONTEND=noninteractive chroot "$CHROOT" apt-get -y install grub-efi
+          else
+              echo "Instalando GRUB para BIOS..."
+              DEBIAN_FRONTEND=noninteractive chroot "$CHROOT" apt-get -y install grub-pc
+          fi
+
+          if [ -f "$CHROOT/etc/default/grub" ]; then
+              sed -i "s/#GRUB_DISABLE_OS_PROBER=false/# OS_PROBER re-enabled by ARECSON NEXUS:\nGRUB_DISABLE_OS_PROBER=false/g" "$CHROOT/etc/default/grub"
+          fi
+
+          chroot "$CHROOT" /usr/sbin/update-grub
+          EOF
+
+          chmod 755 "$ROOT/usr/share/calamares/helpers/calamares-bootloader-config"
+
+          test -x "$ROOT/usr/share/calamares/helpers/calamares-bootloader-config"
       - name: Configurar KDE y arranque automático
         run: |
           set -euo pipefail
@@ -372,6 +406,7 @@ jobs:
           Exec=/usr/local/bin/arecson-wallpaper
           X-KDE-autostart-after=panel
           EOF
+
       - name: Identidad ARECSON
         run: |
           set -euo pipefail
